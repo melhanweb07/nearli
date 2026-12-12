@@ -233,7 +233,14 @@ function LocationPicker({ onChange }: { onChange: (id: string | null) => void })
   const [selected, setSelected] = useState<Record<string, string>>({})
   const [level, setLevel] = useState(0)
   const parents: (string | null)[] = [null, selected[0] || null, selected[1] || null]
-  const { data: locations = [] } = useQuery({ queryKey: ['locations', parents[level]], queryFn: () => fetchLocations(parents[level]), enabled: isSupabaseConfigured })
+  const { data: locations = [] } = useQuery({
+    queryKey: ['locations', parents[level]],
+    queryFn: () => fetchLocations(parents[level]),
+    enabled: isSupabaseConfigured,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+  })
   const levels = ['Country', 'State', 'District']
   const choose = (id: string) => {
     setSelected((value) => ({ ...Object.fromEntries(Object.entries(value).filter(([index]) => Number(index) < level)), [level]: id }))
@@ -455,8 +462,26 @@ function RequestLocationSelect({ register, setValue }: { register: UseFormRegist
 
 function LocationLevel({ level, parentId, value, onSelect, registration }: { level: number; parentId: string | null; value: string; onSelect: (id: string) => void; registration?: UseFormRegisterReturn }) {
   const titles = ['Country', 'State', 'District']
-  const { data = [] } = useQuery({ queryKey: ['locations', parentId, level], queryFn: () => fetchLocations(parentId), enabled: isSupabaseConfigured && (level === 0 || Boolean(parentId)) })
-  return <select {...registration} value={value} onChange={(event) => { onSelect(event.target.value); if (registration) void registration.onChange(event) }}><option value="">{titles[level]}</option>{data.map((item: { id: string; name: string }) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+  const enabled = isSupabaseConfigured && (level === 0 || Boolean(parentId))
+  const listNames = ['countries', 'states', 'districts']
+  const { data = [], isPending, isError } = useQuery({
+    queryKey: ['locations', parentId, level],
+    queryFn: () => fetchLocations(parentId),
+    enabled,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+  })
+  const placeholder = !enabled
+    ? `Choose ${titles[level - 1]?.toLowerCase()} first`
+    : isPending
+    ? `Loading ${listNames[level]}…`
+      : isError && !data.length
+        ? `${titles[level]} list unavailable`
+        : !data.length
+        ? `No ${listNames[level]} added yet`
+          : titles[level]
+  return <select {...registration} value={value} disabled={!enabled || (isPending && !data.length) || (isError && !data.length)} onChange={(event) => { onSelect(event.target.value); if (registration) void registration.onChange(event) }}><option value="">{placeholder}</option>{data.map((item: { id: string; name: string }) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
 }
 
 function FormInput({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
