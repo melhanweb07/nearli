@@ -23,6 +23,19 @@ export async function fetchLocations(parentId?: string | null) {
   return data ?? []
 }
 
+export async function fetchLocationsByType(locationType: LocationKind, parentId?: string) {
+  if (!supabase) return []
+  let query = supabase.from('locations')
+    .select('id,name,location_type,parent_id')
+    .eq('is_active', true)
+    .eq('location_type', locationType)
+    .order('name')
+  if (parentId) query = query.eq('parent_id', parentId)
+  const { data, error } = await query
+  if (error) throw error
+  return data ?? []
+}
+
 export type LocationKind = 'country' | 'state' | 'district'
 
 export interface AdminLocation {
@@ -89,19 +102,19 @@ async function withReadablePostImage(post: DiscoveryPost): Promise<DiscoveryPost
   }
   if (!supabase) return post
   const { data, error } = await supabase.storage.from('marketing-posts')
-    .createSignedUrl(marketingObjectPath(post.image_url), 3600)
+    .createSignedUrl(storageObjectPath(post.image_url, 'marketing-posts'), 3600)
   if (error) throw error
   return { ...post, image_url: data.signedUrl }
 }
 
-function marketingObjectPath(imageUrl: string) {
-  if (!supabase) throw new Error('Connect Supabase to access marketing images.')
+function storageObjectPath(imageUrl: string, bucket: 'marketing-posts' | 'business-logos') {
+  if (!supabase) throw new Error('Connect Supabase to access storage images.')
   const image = new URL(imageUrl)
   const configuredUrl = new URL(import.meta.env.VITE_SUPABASE_URL)
-  const marker = '/storage/v1/object/public/marketing-posts/'
+  const marker = `/storage/v1/object/public/${bucket}/`
   const markerIndex = image.pathname.indexOf(marker)
   if (image.origin !== configuredUrl.origin || markerIndex < 0) {
-    throw new Error('Invalid marketing image reference.')
+    throw new Error('Invalid storage image reference.')
   }
   return decodeURIComponent(image.pathname.slice(markerIndex + marker.length))
 }
@@ -162,6 +175,7 @@ export async function submitMarketingRequest(input: {
   locationId: string
   address: string
   websiteUrl: string
+  mobileAppUrl: string
   whatsappNumber: string
   title: string
   description: string
@@ -224,6 +238,7 @@ export async function submitMarketingRequest(input: {
         whatsapp_number: input.whatsappNumber || null,
         email: user.email ?? null,
         website_url: input.websiteUrl || null,
+        mobile_app_url: input.mobileAppUrl || null,
         full_address: input.address,
         country_id: locationIds.country,
         state_id: locationIds.state,
@@ -235,6 +250,18 @@ export async function submitMarketingRequest(input: {
       .single()
     if (businessError) throw businessError
     businessId = business.id
+  } else {
+    const businessLinks: { website_url?: string; mobile_app_url?: string } = {}
+    if (input.websiteUrl.trim()) businessLinks.website_url = input.websiteUrl.trim()
+    if (input.mobileAppUrl.trim()) businessLinks.mobile_app_url = input.mobileAppUrl.trim()
+    if (Object.keys(businessLinks).length) {
+      const { error: businessUpdateError } = await supabase
+        .from('business_profiles')
+        .update(businessLinks)
+        .eq('id', businessId)
+        .eq('owner_id', user.id)
+      if (businessUpdateError) throw businessUpdateError
+    }
   }
 
   const { error: requestError } = await supabase.from('marketing_requests').insert({
@@ -268,6 +295,88 @@ export async function fetchAdminRequests() {
     .order('submitted_at', { ascending: true })
   if (error) throw error
   return data ?? []
+}
+
+export async function fetchAdminBusinessDirectory() {
+  if (!supabase) return []
+  const { data: businesses, error: businessError } = await supabase
+    .from('business_profiles')
+    .select('id,owner_id,business_name,category_id,description,phone,whatsapp_number,email,website_url,mobile_app_url,logo_url,country_id,state_id,district_id,city_id,locality_id,full_address,latitude,longitude,is_suspended,created_at,updated_at,profiles(full_name,email,phone),categories(name,slug)')
+    .order('business_name')
+  if (businessError) throw businessError
+  if (!businesses?.length) return []
+
+  const businessIds = businesses.map((business) => business.id)
+  const [requestResult, postResult, subscriptionResult, paymentResult, metricsResult] = await Promise.all([
+    supabase.from('marketing_requests')
+      .select('id,business_id,owner_id,marketing_title,description,image_url,requested_plan,target_location_id,status,approval_status,payment_status,admin_notes,rejection_reason,submitted_at,reviewed_at,reviewed_by,created_at,updated_at')
+      .in('business_id', businessIds)
+      .order('submitted_at', { ascending: false }),
+    supabase.from('marketing_posts')
+      .select('id,business_id,request_id,subscription_id,slug,title,description,image_url,subscription_plan,target_location_id,publication_status,approval_status,is_featured,published_at,expires_at,created_at,updated_at')
+      .in('business_id', businessIds)
+      .order('created_at', { ascending: false }),
+    supabase.from('subscriptions')
+      .select('id,business_id,plan_id,status,payment_status,is_complimentary,complimentary_reason,start_date,expiry_date,activated_by,created_at,updated_at,subscription_plans(name,monthly_price,currency,duration_days)')
+      .in('business_id', businessIds)
+      .order('created_at', { ascending: false }),
+    supabase.from('manual_payments')
+      .select('id,business_id,subscription_id,request_id,amount,currency,payment_method,transaction_reference,payment_status,received_at,confirmed_by,admin_notes,created_at')
+      .in('business_id', businessIds)
+      .order('created_at', { ascending: false }),
+    supabase.rpc('admin_business_post_metrics'),
+  ])
+  for (const result of [requestResult, postResult, subscriptionResult, paymentResult, metricsResult]) {
+    if (result.error) throw result.error
+  }
+
+  const requests = requestResult.data ?? []
+  const posts = postResult.data ?? []
+  const subscriptions = subscriptionResult.data ?? []
+  const payments = paymentResult.data ?? []
+  const postMetrics = new Map<string, {
+    like_count: number
+    impression_count: number
+    view_count: number
+    share_count: number
+    website_click_count: number
+    phone_click_count: number
+    whatsapp_click_count: number
+  }>((metricsResult.data ?? []).map((metric): [string, typeof metric] => [metric.post_id, metric]))
+  const locationIds = [...new Set([
+    ...businesses.flatMap((business) => [business.country_id, business.state_id, business.district_id, business.city_id, business.locality_id]),
+    ...requests.map((request) => request.target_location_id),
+    ...posts.map((post) => post.target_location_id),
+  ].filter((id): id is string => Boolean(id)))]
+  const locationsResult = locationIds.length
+    ? await supabase.from('locations').select('id,name,location_type,parent_id').in('id', locationIds)
+    : { data: [], error: null }
+  if (locationsResult.error) throw locationsResult.error
+
+  const locationMap = new Map((locationsResult.data ?? []).map((location) => [location.id, location]))
+
+  return businesses.map((business) => ({
+    ...business,
+    requests: requests.filter((request) => request.business_id === business.id),
+    posts: posts.filter((post) => post.business_id === business.id).map((post) => ({
+      ...post,
+      engagement: {
+        impression: postMetrics.get(post.id)?.impression_count ?? 0,
+        view: postMetrics.get(post.id)?.view_count ?? 0,
+        share: postMetrics.get(post.id)?.share_count ?? 0,
+        website_click: postMetrics.get(post.id)?.website_click_count ?? 0,
+        phone_click: postMetrics.get(post.id)?.phone_click_count ?? 0,
+        whatsapp_click: postMetrics.get(post.id)?.whatsapp_click_count ?? 0,
+      },
+      like_count: postMetrics.get(post.id)?.like_count ?? 0,
+    })),
+    subscriptions: subscriptions.filter((subscription) => subscription.business_id === business.id),
+    payments: payments.filter((payment) => payment.business_id === business.id),
+    locations: [business.country_id, business.state_id, business.district_id, business.city_id, business.locality_id]
+      .map((id) => id ? locationMap.get(id) : null)
+      .filter(Boolean),
+    locationMap,
+  }))
 }
 
 export async function reviewRequest(requestId: string, action: 'approve' | 'reject', note = '') {
@@ -351,8 +460,16 @@ export async function reportPost(postId: string, reason: string, description: st
 
 export async function createMarketingImagePreview(imageUrl: string) {
   if (!supabase) throw new Error('Connect Supabase to preview marketing images.')
-  const objectPath = marketingObjectPath(imageUrl)
+  const objectPath = storageObjectPath(imageUrl, 'marketing-posts')
   const { data, error } = await supabase.storage.from('marketing-posts').createSignedUrl(objectPath, 3600)
+  if (error) throw error
+  return data.signedUrl
+}
+
+export async function createBusinessLogoPreview(imageUrl: string) {
+  if (!supabase) throw new Error('Connect Supabase to preview business logos.')
+  const objectPath = storageObjectPath(imageUrl, 'business-logos')
+  const { data, error } = await supabase.storage.from('business-logos').createSignedUrl(objectPath, 3600)
   if (error) throw error
   return data.signedUrl
 }

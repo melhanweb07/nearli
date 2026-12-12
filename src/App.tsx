@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  confirmManualPayment, createAdminLocation, createMarketingImagePreview, fetchAdminLocations, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations,
+  confirmManualPayment, createAdminLocation, createBusinessLogoPreview, createMarketingImagePreview, fetchAdminBusinessDirectory, fetchAdminLocations, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations, fetchLocationsByType,
   fetchMyLikes, fetchMySavedPosts, fetchNotifications, fetchOwnerAnalytics, fetchOwnerRequests, fetchPostBySlug,
   fetchPosts, fetchProfile, markNotificationRead, publishRequest, recordAnalytics, reportPost,
   reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, type AdminLocation, type FeedFilters, type LocationKind,
@@ -230,25 +230,66 @@ function CategoryChips({ onSelect, selected }: { onSelect: (value: string) => vo
 }
 
 function LocationPicker({ onChange }: { onChange: (id: string | null) => void }) {
-  const [selected, setSelected] = useState<Record<string, string>>({})
-  const [level, setLevel] = useState(0)
-  const parents: (string | null)[] = [null, selected[0] || null, selected[1] || null]
-  const { data: locations = [] } = useQuery({
-    queryKey: ['locations', parents[level]],
-    queryFn: () => fetchLocations(parents[level]),
+  const [stateId, setStateId] = useState('')
+  const [districtId, setDistrictId] = useState('')
+  const statesQuery = useQuery({
+    queryKey: ['locations', 'states'],
+    queryFn: () => fetchLocationsByType('state'),
     enabled: isSupabaseConfigured,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
   })
-  const levels = ['Country', 'State', 'District']
-  const choose = (id: string) => {
-    setSelected((value) => ({ ...Object.fromEntries(Object.entries(value).filter(([index]) => Number(index) < level)), [level]: id }))
-    const next = Math.min(level + 1, 2)
-    setLevel(next)
-    onChange(id)
-  }
-  return <div className="location-control"><MapPin size={17} /><select value="" onChange={(event) => choose(event.target.value)} aria-label={`Choose ${levels[level]}`}><option value="">{selected[level] ? levels[level] : level === 0 ? 'Choose a location' : levels[level]}</option>{locations.map((location: { id: string; name: string }) => <option key={location.id} value={location.id}>{location.name}</option>)}</select><ChevronDown size={15} /><button title="Reset location" onClick={() => { setSelected({}); setLevel(0); onChange(null) }}><X size={13} /></button></div>
+  const districtsQuery = useQuery({
+    queryKey: ['locations', 'districts', stateId],
+    queryFn: () => fetchLocationsByType('district', stateId),
+    enabled: isSupabaseConfigured && Boolean(stateId),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+  })
+  const statePlaceholder = !isSupabaseConfigured
+    ? 'Connect Supabase'
+    : statesQuery.isLoading
+      ? 'Loading states…'
+      : statesQuery.isError && !statesQuery.data?.length
+        ? 'States unavailable'
+        : statesQuery.data?.length
+          ? 'State'
+          : 'No states added yet'
+  const districtPlaceholder = !stateId
+    ? 'Choose state first'
+    : districtsQuery.isLoading
+      ? 'Loading districts…'
+      : districtsQuery.isError && !districtsQuery.data?.length
+        ? 'Districts unavailable'
+        : districtsQuery.data?.length
+          ? 'District'
+          : 'No districts added'
+
+  return <div className="location-control">
+    <MapPin size={16} />
+    <select value={stateId} aria-label="Filter by state" disabled={!statesQuery.data?.length && statesQuery.isError} onChange={(event) => {
+      const nextStateId = event.target.value
+      setStateId(nextStateId)
+      setDistrictId('')
+      onChange(nextStateId || null)
+    }}>
+      <option value="">{statePlaceholder}</option>
+      {(statesQuery.data ?? []).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+    </select>
+    <ChevronDown size={13} />
+    <select value={districtId} aria-label="Filter by district" disabled={!stateId || (districtsQuery.isError && !districtsQuery.data?.length)} onChange={(event) => {
+      const nextDistrictId = event.target.value
+      setDistrictId(nextDistrictId)
+      onChange(nextDistrictId || stateId || null)
+    }}>
+      <option value="">{districtPlaceholder}</option>
+      {(districtsQuery.data ?? []).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+    </select>
+    <ChevronDown size={13} />
+    <button title="Reset location" aria-label="Reset location" onClick={() => { setStateId(''); setDistrictId(''); onChange(null) }}><X size={13} /></button>
+  </div>
 }
 
 function FeedSection({ compact = false }: { compact?: boolean }) {
@@ -421,7 +462,8 @@ const requestSchema = z.object({
   categoryId: z.string().min(1, 'Choose a category.'),
   locationId: z.string().min(1, 'Choose a district.'),
   address: z.string().min(5, 'Enter a business address.'),
-  websiteUrl: z.string().url('Enter a valid website URL.').or(z.literal('')).default(''),
+  websiteUrl: z.string().url('Enter a valid website URL.').or(z.literal('')).refine((value) => !value || /^https?:\/\//i.test(value), 'Use an HTTP or HTTPS website link.').default(''),
+  mobileAppUrl: z.string().url('Enter a valid app link.').or(z.literal('')).refine((value) => !value || /^https?:\/\//i.test(value), 'Use an HTTP or HTTPS app link.').default(''),
   whatsappNumber: z.string().default(''),
   title: z.string().min(3, 'Add a title for your promotion.').max(100),
   description: z.string().min(10, 'Tell customers a little more.').max(1000),
@@ -448,7 +490,7 @@ function RequestPage({ profile }: { profile: Profile | null }) {
   const { register, handleSubmit, setValue, watch, formState: { errors } } = methods
   const chosenPlan = watch('plan')
   const selectedFile = watch('image')
-  return <div className="request-page content-width"><div className="request-heading"><div className="eyebrow">GROWING TOGETHER, LOCALLY</div><h1>Let’s introduce your <span>business.</span></h1><p>Tell us what makes your place special. Our team will be in touch to talk through the next steps.</p></div><div className="request-layout"><form className="request-form" onSubmit={handleSubmit((values) => mutation.mutate(values))}><div className="form-section"><span className="form-step">01</span><div className="form-section-copy"><h2>A little about you.</h2><p>So we know who to get in touch with.</p></div><div className="form-fields two-col"><FormInput label="Your name" error={errors.ownerName?.message}><input {...register('ownerName')} placeholder="Full name" /></FormInput><FormInput label="Phone number" error={errors.ownerPhone?.message}><input {...register('ownerPhone')} type="tel" placeholder="+91 98765 43210" /></FormInput></div></div><div className="form-section"><span className="form-step">02</span><div className="form-section-copy"><h2>Your local business.</h2><p>Help nearby customers find their way to you.</p></div><div className="form-fields two-col"><FormInput label="Business name" error={errors.businessName?.message}><input {...register('businessName')} placeholder="The name people know you by" /></FormInput><FormInput label="Category" error={errors.categoryId?.message}><select {...register('categoryId')}><option value="">Choose a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></FormInput><FormInput label="District" error={errors.locationId?.message}><RequestLocationSelect register={register} setValue={setValue} /></FormInput><FormInput label="Full address" error={errors.address?.message}><input {...register('address')} placeholder="Street, area, city" /></FormInput></div></div><div className="form-section"><span className="form-step">03</span><div className="form-section-copy"><h2>What would you like to share?</h2><p>A promotion, a new product, or what makes your place worth a visit.</p></div><div className="form-fields"><FormInput label="Promotion title" error={errors.title?.message}><input {...register('title')} placeholder="Make it warm, clear and inviting" /></FormInput><FormInput label="A short introduction" error={errors.description?.message}><textarea {...register('description')} rows={4} placeholder="What should a customer know before they stop by?" /></FormInput><FormInput label="Marketing image" hint="JPG, PNG or WebP · up to 8 MB" error={errors.image?.message}><label className="upload-field"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => methods.setValue('image', event.target.files?.[0] as File, { shouldValidate: true })} /><span className="upload-placeholder"><Plus size={18} />{selectedFile instanceof File ? selectedFile.name : 'Choose a promotional image'}</span></label></FormInput></div></div><div className="form-section plan-form-section"><span className="form-step">04</span><div className="form-section-copy"><h2>Choose how you’d like to show up.</h2><p>Pick a starting plan. Our team will confirm the details with you personally.</p></div><div className="plan-options">{plans.map((plan) => <label key={plan.id} className={`plan-option ${plan.className} ${chosenPlan === plan.id ? 'chosen' : ''}`}><input type="radio" value={plan.id} {...register('plan')} /><span className="plan-option-top"><span><plan.icon size={16} /> {plan.name}</span><span>₹{plan.price}<small> / mo</small></span></span><span className="plan-option-copy">{plan.detail}</span></label>)}</div><p className="manual-payment-note"><WalletCards size={16} /> No online payment. Our team will contact you about payment and confirm it manually before your promotion is published.</p></div><button className="button button-dark request-submit" disabled={mutation.isPending}>{mutation.isPending ? <LoaderCircle size={17} className="spin" /> : 'Send my introduction'}<ArrowRight size={16} /></button></form><aside className="request-aside"><div className="aside-note"><span className="aside-icon"><MessageCircle size={18} /></span><h3>People, not payment screens.</h3><p>After you send your request, a real member of our team will be in touch to discuss your promotion and arrange payment offline.</p></div><div className="aside-steps"><div className="eyebrow">WHAT HAPPENS NEXT</div>{['Your introduction reaches our team', 'We’ll call or email to learn more', 'Payment is arranged directly', 'Your promotion goes live after approval'].map((step, index) => <div className="aside-step" key={step}><span>{index + 1}</span><p>{step}</p></div>)}</div><div className="aside-footer"><ShieldCheck size={15} /> You stay in control of your business account.</div></aside></div></div>
+  return <div className="request-page content-width"><div className="request-heading"><div className="eyebrow">GROWING TOGETHER, LOCALLY</div><h1>Let’s introduce your <span>business.</span></h1><p>Tell us what makes your place special. Our team will be in touch to talk through the next steps.</p></div><div className="request-layout"><form className="request-form" onSubmit={handleSubmit((values) => mutation.mutate(values))}><div className="form-section"><span className="form-step">01</span><div className="form-section-copy"><h2>A little about you.</h2><p>So we know who to get in touch with.</p></div><div className="form-fields two-col"><FormInput label="Your name" error={errors.ownerName?.message}><input {...register('ownerName')} placeholder="Full name" /></FormInput><FormInput label="Phone number" error={errors.ownerPhone?.message}><input {...register('ownerPhone')} type="tel" placeholder="+91 98765 43210" /></FormInput></div></div><div className="form-section"><span className="form-step">02</span><div className="form-section-copy"><h2>Your local business.</h2><p>Help nearby customers find their way to you.</p></div><div className="form-fields two-col"><FormInput label="Business name" error={errors.businessName?.message}><input {...register('businessName')} placeholder="The name people know you by" /></FormInput><FormInput label="Category" error={errors.categoryId?.message}><select {...register('categoryId')}><option value="">Choose a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></FormInput><FormInput label="District" error={errors.locationId?.message}><RequestLocationSelect register={register} setValue={setValue} /></FormInput><FormInput label="Full address" error={errors.address?.message}><input {...register('address')} placeholder="Street, area, city" /></FormInput></div></div><div className="form-section"><span className="form-step">03</span><div className="form-section-copy"><h2>What would you like to share?</h2><p>A promotion, a new product, or what makes your place worth a visit.</p></div><div className="form-fields"><FormInput label="Promotion title" error={errors.title?.message}><input {...register('title')} placeholder="Make it warm, clear and inviting" /></FormInput><FormInput label="A short introduction" error={errors.description?.message}><textarea {...register('description')} rows={4} placeholder="What should a customer know before they stop by?" /></FormInput><div className="optional-links-heading"><b>Have a website or mobile app?</b><small>Add a link if you have one. Both fields are optional.</small></div><FormInput label="Website URL (optional)" error={errors.websiteUrl?.message}><input {...register('websiteUrl')} type="url" placeholder="https://yourbusiness.com" /></FormInput><FormInput label="Mobile app link (optional)" error={errors.mobileAppUrl?.message}><input {...register('mobileAppUrl')} type="url" placeholder="https://app-store-or-play-store-link" /></FormInput><FormInput label="Marketing image" hint="JPG, PNG or WebP · up to 8 MB" error={errors.image?.message}><label className="upload-field"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => methods.setValue('image', event.target.files?.[0] as File, { shouldValidate: true })} /><span className="upload-placeholder"><Plus size={18} />{selectedFile instanceof File ? selectedFile.name : 'Choose a promotional image'}</span></label></FormInput></div></div><div className="form-section plan-form-section"><span className="form-step">04</span><div className="form-section-copy"><h2>Choose how you’d like to show up.</h2><p>Pick a starting plan. Our team will confirm the details with you personally.</p></div><div className="plan-options">{plans.map((plan) => <label key={plan.id} className={`plan-option ${plan.className} ${chosenPlan === plan.id ? 'chosen' : ''}`}><input type="radio" value={plan.id} {...register('plan')} /><span className="plan-option-top"><span><plan.icon size={16} /> {plan.name}</span><span>₹{plan.price}<small> / mo</small></span></span><span className="plan-option-copy">{plan.detail}</span></label>)}</div><p className="manual-payment-note"><WalletCards size={16} /> No online payment. Our team will contact you about payment and confirm it manually before your promotion is published.</p></div><button className="button button-dark request-submit" disabled={mutation.isPending}>{mutation.isPending ? <LoaderCircle size={17} className="spin" /> : 'Send my introduction'}<ArrowRight size={16} /></button></form><aside className="request-aside"><div className="aside-note"><span className="aside-icon"><MessageCircle size={18} /></span><h3>People, not payment screens.</h3><p>After you send your request, a real member of our team will be in touch to discuss your promotion and arrange payment offline.</p></div><div className="aside-steps"><div className="eyebrow">WHAT HAPPENS NEXT</div>{['Your introduction reaches our team', 'We’ll call or email to learn more', 'Payment is arranged directly', 'Your promotion goes live after approval'].map((step, index) => <div className="aside-step" key={step}><span>{index + 1}</span><p>{step}</p></div>)}</div><div className="aside-footer"><ShieldCheck size={15} /> You stay in control of your business account.</div></aside></div></div>
 }
 
 function RequestLocationSelect({ register, setValue }: { register: UseFormRegister<z.input<typeof requestSchema>>; setValue: UseFormSetValue<z.input<typeof requestSchema>> }) {
@@ -519,12 +561,163 @@ function StatCard({ icon: Icon, value, label }: { icon: typeof Eye; value: strin
   return <div className="stat-card"><span className="stat-icon"><Icon size={17} /></span><strong>{value}</strong><span>{label}</span></div>
 }
 
+function AdminBusinessDirectory() {
+  const [search, setSearch] = useState('')
+  const [expandedBusiness, setExpandedBusiness] = useState<string | null>(null)
+  const { data: businesses = [], isLoading, isError } = useQuery({
+    queryKey: ['admin-business-directory'],
+    queryFn: fetchAdminBusinessDirectory,
+  })
+  const normalizedSearch = search.trim().toLowerCase()
+  const filteredBusinesses = businesses.filter((business: any) => [
+    business.business_name,
+    business.profiles?.full_name,
+    business.profiles?.email,
+    business.phone,
+    business.email,
+    business.categories?.name,
+  ].some((value) => String(value ?? '').toLowerCase().includes(normalizedSearch)))
+
+  return <section className="dashboard-panel business-directory">
+    <div className="panel-heading"><div><div className="eyebrow">BUSINESS DIRECTORY</div><h2>Shop and promotion records.</h2></div><span className="panel-count">{businesses.length} businesses</span></div>
+    <label className="business-directory-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search business, owner, email or phone" /></label>
+    {isLoading ? <div className="dashboard-loading">Loading business records…</div>
+      : isError ? <div className="empty-state"><p>Business records could not be loaded. Check Supabase connectivity and administrator access.</p></div>
+        : !filteredBusinesses.length ? <div className="empty-state"><p>{businesses.length ? 'No businesses match this search.' : 'No business profiles have been submitted yet.'}</p></div>
+          : <div className="business-directory-list">{filteredBusinesses.map((business: any) => {
+            const isExpanded = expandedBusiness === business.id
+            return <article className="business-directory-card" key={business.id}>
+              <div className="business-directory-row">
+                <div className="business-directory-mark"><Store size={17} /></div>
+                <div className="business-directory-title">
+                  <b>{business.business_name}</b>
+                  <small>{business.categories?.name ?? 'Uncategorized'} · {business.profiles?.full_name ?? 'Owner not available'} · {business.phone ?? 'No phone'}</small>
+                </div>
+                <span className={`status-pill ${business.is_suspended ? 'status-rejected' : 'status-published'}`}>{business.is_suspended ? 'Suspended' : 'Active'}</span>
+                <button className="button button-outline" aria-expanded={isExpanded} onClick={() => setExpandedBusiness(isExpanded ? null : business.id)}>{isExpanded ? 'Hide details' : 'View all details'}</button>
+              </div>
+              {isExpanded && <AdminBusinessDetails business={business} />}
+            </article>
+          })}</div>}
+  </section>
+}
+
+function AdminBusinessDetails({ business }: { business: any }) {
+  const locationName = (id: string | null) => id ? business.locationMap.get(id)?.name ?? 'Location unavailable' : null
+  const locationPath = business.locations.map((location: { name: string }) => location.name).join(' → ')
+  const ownerEmail = business.profiles?.email ?? business.email
+  return <div className="business-detail-body">
+    <div className="business-profile-details">
+      {business.logo_url && <SecureBusinessLogo imageUrl={business.logo_url} />}
+      <div className="business-detail-grid">
+        <DetailValue label="Business" value={business.business_name} />
+        <DetailValue label="Category" value={business.categories?.name} />
+        <DetailValue label="Owner" value={business.profiles?.full_name} />
+        <DetailValue label="Owner account email" value={business.profiles?.email} />
+        <DetailValue label="Business email" value={business.email} />
+        <DetailValue label="Owner phone" value={business.profiles?.phone} />
+        <DetailValue label="Business phone" value={business.phone} />
+        <DetailValue label="WhatsApp" value={business.whatsapp_number} />
+        <DetailValue label="Website" value={business.website_url ? <a href={business.website_url} target="_blank" rel="noreferrer">{business.website_url} <ExternalLink size={11} /></a> : null} />
+        <DetailValue label="Mobile app link" value={business.mobile_app_url ? <a href={business.mobile_app_url} target="_blank" rel="noreferrer">{business.mobile_app_url} <ExternalLink size={11} /></a> : null} />
+        <DetailValue label="Location hierarchy" value={locationPath || 'Not set'} />
+        <DetailValue label="Complete address" value={business.full_address} />
+        <DetailValue label="Coordinates" value={business.latitude != null && business.longitude != null ? `${business.latitude}, ${business.longitude}` : null} />
+        <DetailValue label="Business ID" value={business.id} />
+        <DetailValue label="Created" value={formatAdminDate(business.created_at)} />
+        <DetailValue label="Last updated" value={formatAdminDate(business.updated_at)} />
+      </div>
+      {business.description && <div className="business-description-detail"><b>Business description</b><p>{business.description}</p></div>}
+    </div>
+
+    <section className="business-detail-section">
+      <div className="business-subheading"><h3>Marketing requests</h3><span>{business.requests.length}</span></div>
+      {business.requests.length ? business.requests.map((request: any) => <article className="business-promotion-detail" key={request.id}>
+        <div className="business-promotion-header"><b>{request.marketing_title}</b><span className={`status-pill status-${request.status}`}>{request.status.replaceAll('_', ' ')}</span><span className={`plan-badge ${request.requested_plan}`}>{request.requested_plan}</span></div>
+        {request.image_url && <SecureMarketingImage imageUrl={request.image_url} />}
+        <p>{request.description}</p>
+        <div className="business-detail-grid compact">
+          <DetailValue label="Request ID" value={request.id} />
+          <DetailValue label="Approval" value={request.approval_status} />
+          <DetailValue label="Payment status" value={request.payment_status} />
+          <DetailValue label="Target location" value={locationName(request.target_location_id)} />
+          <DetailValue label="Submitted" value={formatAdminDate(request.submitted_at)} />
+          <DetailValue label="Reviewed" value={formatAdminDate(request.reviewed_at)} />
+          <DetailValue label="Reviewed by" value={request.reviewed_by} />
+          <DetailValue label="Rejection / change reason" value={request.rejection_reason} />
+          <DetailValue label="Admin notes" value={request.admin_notes} />
+        </div>
+      </article>) : <p className="business-detail-empty">No marketing requests.</p>}
+    </section>
+
+    <section className="business-detail-section">
+      <div className="business-subheading"><h3>Promotions</h3><span>{business.posts.length}</span></div>
+      {business.posts.length ? business.posts.map((post: any) => <article className="business-promotion-detail" key={post.id}>
+        <div className="business-promotion-header"><b>{post.title}</b><span className={`status-pill status-${post.publication_status}`}>{post.publication_status}</span><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan}</span></div>
+        {post.image_url && <SecureMarketingImage imageUrl={post.image_url} />}
+        <p>{post.description}</p>
+        <div className="business-detail-grid compact">
+          <DetailValue label="Post ID" value={post.id} />
+          <DetailValue label="Public slug" value={post.slug} />
+          <DetailValue label="Request ID" value={post.request_id} />
+          <DetailValue label="Subscription ID" value={post.subscription_id} />
+          <DetailValue label="Target location" value={locationName(post.target_location_id)} />
+          <DetailValue label="Approval" value={post.approval_status} />
+          <DetailValue label="Featured" value={post.is_featured ? 'Yes' : 'No'} />
+          <DetailValue label="Published" value={formatAdminDate(post.published_at)} />
+          <DetailValue label="Expires" value={formatAdminDate(post.expires_at)} />
+          <DetailValue label="Likes" value={post.like_count} />
+          <DetailValue label="Impressions" value={post.engagement.impression ?? 0} />
+          <DetailValue label="Views" value={post.engagement.view ?? 0} />
+          <DetailValue label="Shares" value={post.engagement.share ?? 0} />
+          <DetailValue label="Website clicks" value={post.engagement.website_click ?? 0} />
+          <DetailValue label="Phone clicks" value={post.engagement.phone_click ?? 0} />
+          <DetailValue label="WhatsApp clicks" value={post.engagement.whatsapp_click ?? 0} />
+        </div>
+      </article>) : <p className="business-detail-empty">No promotion posts have been published or drafted.</p>}
+    </section>
+
+    <section className="business-detail-section">
+      <div className="business-subheading"><h3>Subscriptions</h3><span>{business.subscriptions.length}</span></div>
+      {business.subscriptions.length ? business.subscriptions.map((subscription: any) => <div className="business-record-row" key={subscription.id}>
+        <b>{subscription.subscription_plans?.name ?? 'Plan'}</b><span>{subscription.status}</span><span>{subscription.payment_status}</span><span>{subscription.subscription_plans?.currency ?? 'INR'} {subscription.subscription_plans?.monthly_price ?? '—'}</span><span>{formatAdminDate(subscription.start_date)} – {formatAdminDate(subscription.expiry_date)}</span><small>ID {subscription.id}{subscription.is_complimentary ? ` · Complimentary: ${subscription.complimentary_reason ?? 'reason not supplied'}` : ''}</small>
+      </div>) : <p className="business-detail-empty">No subscriptions.</p>}
+    </section>
+
+    <section className="business-detail-section">
+      <div className="business-subheading"><h3>Manual payment history</h3><span>{business.payments.length}</span></div>
+      {business.payments.length ? business.payments.map((payment: any) => <div className="business-record-row" key={payment.id}>
+        <b>{payment.currency} {payment.amount}</b><span>{payment.payment_method ?? '—'}</span><span>{payment.payment_status}</span><span>{formatAdminDate(payment.received_at)}</span><small>Reference: {payment.transaction_reference ?? '—'} · Confirmed by: {payment.confirmed_by ?? '—'} · Payment ID: {payment.id}</small>
+        {payment.admin_notes && <small>Admin notes: {payment.admin_notes}</small>}
+      </div>) : <p className="business-detail-empty">No manual payments recorded.</p>}
+    </section>
+    {ownerEmail && <div className="business-contact-actions"><a className="button button-outline" href={`mailto:${ownerEmail}`}>Email owner <ExternalLink size={13} /></a>{business.phone && <a className="button button-outline" href={`tel:${business.phone}`}>Call business</a>}</div>}
+  </div>
+}
+
+function DetailValue({ label, value }: { label: string; value: React.ReactNode }) {
+  const displayValue = value === null || value === undefined || value === '' ? '—' : value
+  return <div className="business-detail-value"><span>{label}</span><b>{displayValue}</b></div>
+}
+
+function SecureBusinessLogo({ imageUrl }: { imageUrl: string }) {
+  const { data: previewUrl } = useQuery({
+    queryKey: ['business-logo-preview', imageUrl],
+    queryFn: () => createBusinessLogoPreview(imageUrl),
+  })
+  return previewUrl ? <img className="business-logo-preview" src={previewUrl} alt="Business logo" loading="lazy" /> : null
+}
+
+function formatAdminDate(value: string | null) {
+  return value ? new Date(value).toLocaleString() : '—'
+}
+
 function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | null; loading: boolean; queryClient: ReturnType<typeof useQueryClient> }) {
   const [paymentRequest, setPaymentRequest] = useState<string | null>(null)
   const { data: requests = [], isLoading } = useQuery({ queryKey: ['admin-requests'], queryFn: fetchAdminRequests, enabled: profile?.role === 'admin' })
   const { data: stats } = useQuery({ queryKey: ['admin-stats'], queryFn: fetchAdminStats, enabled: profile?.role === 'admin' })
-  const review = useMutation({ mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' }) => reviewRequest(id, action), onSuccess: () => { toast.success('Request review saved.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }) }, onError: (error) => toast.error(error.message) })
-  const publish = useMutation({ mutationFn: publishRequest, onSuccess: () => { toast.success('Promotion published.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-stats'] }) }, onError: (error) => toast.error(error.message) })
+  const review = useMutation({ mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' }) => reviewRequest(id, action), onSuccess: () => { toast.success('Request review saved.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }) }, onError: (error) => toast.error(error.message) })
+  const publish = useMutation({ mutationFn: publishRequest, onSuccess: () => { toast.success('Promotion published.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }); void queryClient.invalidateQueries({ queryKey: ['admin-stats'] }) }, onError: (error) => toast.error(error.message) })
   if (loading) return <div className="page-loading"><LoaderCircle size={18} className="spin" /> Verifying administrator access…</div>
   if (!profile) return <Navigate to="/login" replace />
   if (profile.role !== 'admin') return <div className="access-denied content-width"><ShieldCheck size={26} /><h1>Administrator access only.</h1><p>This area is protected by Supabase row-level security as well as account checks.</p><Link to="/" className="text-link">Back to Nearli <ArrowRight size={15} /></Link></div>
@@ -538,6 +731,7 @@ function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | 
         <StatCard icon={TicketPercent} value={stats?.requests ?? requests.length} label="Promotion requests" />
         <StatCard icon={WalletCards} value={stats?.pending_payments ?? pending} label="Awaiting payment" />
       </div>
+      <AdminBusinessDirectory />
       <AdminLocationManager queryClient={queryClient} />
       <section className="dashboard-panel">
         <div className="panel-heading"><div><div className="eyebrow">REQUEST MANAGEMENT</div><h2>Introductions from local businesses.</h2></div><span className="panel-count">{requests.length} requests</span></div>
@@ -639,7 +833,7 @@ function ManualPaymentForm({ request, onClose, queryClient }: { request: any; on
   const [reason, setReason] = useState('')
   const mutation = useMutation({
     mutationFn: () => confirmManualPayment({ requestId: request.id, amount, method, reference, plan, startDate, expiryDate: datePlusDays(startDate, 30), complimentary, reason }),
-    onSuccess: () => { toast.success('Manual payment recorded.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); onClose() },
+    onSuccess: () => { toast.success('Manual payment recorded.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }); onClose() },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Payment could not be recorded.'),
   })
   return <div className="payment-form"><div className="payment-form-heading"><div><div className="eyebrow">MANUAL PAYMENT</div><h3>Confirm receipt & subscription.</h3></div><button className="icon-button" onClick={onClose}><X size={16} /></button></div><div className="payment-fields"><label>Plan<select value={plan} onChange={(event) => { const value = event.target.value as typeof plan; setPlan(value); setAmount(plans.find((item) => item.id === value)?.price ?? 250) }}><option value="normal">Normal — ₹250 / month</option><option value="premium">Premium — ₹300 / month</option><option value="elite">Elite — ₹450 / month</option></select></label><label>Received amount (₹)<input type="number" min="0" value={amount} onChange={(event) => setAmount(Number(event.target.value))} disabled={complimentary} /></label><label>Payment method<select value={method} onChange={(event) => setMethod(event.target.value as typeof method)}><option value="upi">UPI</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label><label>Receipt / transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Optional reference" /></label><label>Subscription starts<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label></div><label className="complimentary-check"><input type="checkbox" checked={complimentary} onChange={(event) => setComplimentary(event.target.checked)} /> Mark as a complimentary promotion</label>{complimentary && <label className="complimentary-reason">Audit reason<input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Required: reason for complimentary promotion" /></label>}<p className="amount-validation">Must match the selected plan price (₹{plans.find((item) => item.id === plan)?.price}) unless explicitly marked complimentary.</p><div className="payment-form-footer"><button className="button button-outline" onClick={onClose}>Cancel</button><button className="button button-dark" onClick={() => mutation.mutate()} disabled={mutation.isPending || (complimentary && !reason.trim()) || (!complimentary && amount !== plans.find((item) => item.id === plan)?.price)}>{mutation.isPending ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />} Confirm and activate</button></div></div>
