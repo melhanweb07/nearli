@@ -23,7 +23,7 @@ export async function fetchLocations(parentId?: string | null) {
   return data ?? []
 }
 
-export type LocationKind = 'country' | 'state' | 'district' | 'city' | 'locality'
+export type LocationKind = 'country' | 'state' | 'district'
 
 export interface AdminLocation {
   id: string
@@ -39,6 +39,7 @@ export async function fetchAdminLocations(): Promise<AdminLocation[]> {
   const { data, error } = await supabase
     .from('locations')
     .select('id,name,location_type,parent_id,country_code,is_active')
+    .in('location_type', ['country', 'state', 'district'])
     .order('location_type')
     .order('name')
   if (error) throw error
@@ -190,8 +191,8 @@ export async function submitMarketingRequest(input: {
     locationIds[location.location_type] = location.id
     currentLocationId = location.parent_id
   }
-  for (const requiredLevel of ['country', 'state', 'district', 'city', 'locality']) {
-    if (!locationIds[requiredLevel]) throw new Error('Choose a complete location through area / locality.')
+  for (const requiredLevel of ['country', 'state', 'district']) {
+    if (!locationIds[requiredLevel]) throw new Error('Choose a complete location through district.')
   }
 
   const safeName = input.image.name.replace(/[^a-zA-Z0-9._-]/g, '-')
@@ -227,8 +228,8 @@ export async function submitMarketingRequest(input: {
         country_id: locationIds.country,
         state_id: locationIds.state,
         district_id: locationIds.district,
-        city_id: locationIds.city,
-        locality_id: locationIds.locality,
+        city_id: null,
+        locality_id: null,
       })
       .select('id')
       .single()
@@ -239,6 +240,7 @@ export async function submitMarketingRequest(input: {
   const { error: requestError } = await supabase.from('marketing_requests').insert({
     owner_id: user.id,
     business_id: businessId,
+    target_location_id: locationIds.district,
     marketing_title: input.title.trim(),
     description: input.description.trim(),
     image_url: publicUrl.publicUrl,
