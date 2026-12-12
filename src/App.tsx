@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm, type UseFormRegister, type UseFormRegisterReturn, type UseFormSetValue } from 'react-hook-form'
 import { z } from 'zod'
 import { motion } from 'framer-motion'
+import gsap from 'gsap'
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, Bookmark,
   Building2, Check, ChevronDown, ChevronLeft, CircleHelp, Compass,
@@ -20,6 +21,7 @@ import {
   reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, type AdminLocation, type FeedFilters, type LocationKind,
 } from './lib/api'
 import { isSupabaseConfigured, supabase, type DiscoveryPost, type Profile } from './lib/supabase'
+const HeroParticleVisual = lazy(() => import('./components/HeroParticleVisual'))
 
 const OwnerAnalyticsChart = lazy(() => import('./components/OwnerAnalyticsChart'))
 
@@ -105,7 +107,7 @@ function App() {
       </header>
       <main>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<HomePage profile={auth.profile} />} />
           <Route path="/explore" element={<ExplorePage profile={auth.profile} />} />
           <Route path="/post/:slug" element={<PostPage profile={auth.profile} />} />
           <Route path="/login" element={auth.profile ? <Navigate to={dashboardPath} replace /> : <AuthPage onAuthenticated={auth.refresh} />} />
@@ -152,49 +154,86 @@ function NotificationBell() {
   return <div className="notification-wrap"><button className="icon-button notification-button" aria-label="Notifications" onClick={() => setOpen((value) => !value)}><MessageCircle size={17} />{unread > 0 && <span className="notification-count">{unread > 9 ? '9+' : unread}</span>}</button>{open && <div className="notification-popover"><div className="notification-heading"><b>Your updates</b><span>{unread} unread</span></div>{notifications.length ? notifications.slice(0, 8).map((notification: any) => <button className={`notification-item ${notification.is_read ? 'read' : ''}`} key={notification.id} onClick={() => { if (!notification.is_read) markRead.mutate(notification.id) }}><span className="notification-dot" /><span><b>{notification.title}</b><small>{notification.message}</small><time>{new Date(notification.created_at).toLocaleDateString()}</time></span></button>) : <div className="notification-empty">Nothing new for now.</div>}</div>}</div>
 }
 
-function HomePage() {
+function HomePage({ profile }: { profile: Profile | null }) {
+  const heroContentRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const content = heroContentRef.current
+    if (!content || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const context = gsap.context(() => {
+      gsap.fromTo('.hero-copy > *', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.75, stagger: 0.11, ease: 'power3.out', clearProps: 'all' })
+    }, content)
+    return () => context.revert()
+  }, [])
   return (
     <>
       <section className="hero-section">
         <div className="hero-inner content-width">
-          <motion.div className="hero-copy" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55 }}>
-            <div className="eyebrow"><span className="eyebrow-dot" /> YOUR CITY, A LITTLE CLOSER</div>
-            <h1>Good things are<br />happening <span>near you.</span></h1>
-            <p className="hero-subtitle">Find the places, people and little-known gems that make your neighbourhood feel like yours.</p>
+          <div className="hero-copy" ref={heroContentRef}>
+            <div className="eyebrow hero-eyebrow"><span className="eyebrow-dot" /> YOUR CITY, A LITTLE CLOSER</div>
+            <h1 className="hero-heading">Find your next<br /><span>local offer.</span></h1>
+            <p className="hero-subtitle">Discover nearby promotions, independent shops and local services worth finding.</p>
             <ExploreSearch />
+            <Link className="hero-browse-link" to="/explore">Browse all offers <ArrowRight size={14} /></Link>
             <div className="hero-trust"><div className="trust-avatars"><span>V</span><span>A</span><span>M</span><span>+</span></div><span>Made for local discovery</span><span className="trust-divider" /><span><MapPin size={14} /> Around your corner</span></div>
-          </motion.div>
-          <motion.div className="hero-art" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: .12, duration: .65 }}>
-            <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
-            <div className="art-map-grid"><span className="map-street street-a" /><span className="map-street street-b" /><span className="map-street street-c" /><span className="map-street street-d" /><span className="map-park" /><span className="map-water" /></div>
-            <div className="map-pin pin-main"><Navigation size={20} fill="currentColor" /><span className="pin-pulse" /></div>
-            <div className="map-pin pin-small pin-cafe"><span>☕</span></div><div className="map-pin pin-small pin-shop"><span>✦</span></div><div className="map-pin pin-small pin-flower"><span>❋</span></div>
-            <div className="map-label label-cafe"><span className="label-icon coral">C</span><span><b>Something lovely</b><small>Just around the corner</small></span><ArrowUpRight size={14} /></div>
-            <div className="map-label label-open"><span className="open-dot" /><span>Little places, big finds</span></div>
-            <div className="map-caption"><span className="caption-ring"><MapPin size={15} /></span><span><b>Vellore, TN</b><small>Your city is full of surprises</small></span><ChevronDown size={15} /></div>
-            <span className="art-sparkle sparkle-a">✳</span><span className="art-sparkle sparkle-b">✳</span>
-          </motion.div>
+          </div>
+          <Suspense fallback={<div className="hero-art hero-art-loading" aria-hidden="true" />}><HeroParticleVisual /></Suspense>
           <div className="hero-bottom-note"><span>01</span><span className="note-line" /> A more local kind of discovery</div>
         </div>
       </section>
+      <HomePromotionSections profile={profile} />
       <section className="trust-strip"><div className="content-width trust-strip-inner"><span>Discover more of your neighbourhood</span><div><span><MapPin size={15} /> Hyperlocal by design</span><span><ShieldCheck size={15} /> Thoughtfully curated</span><span><Sparkles size={15} /> Powered by local stories</span></div></div></section>
       <section className="section content-width" id="categories">
         <div className="section-heading"><div><div className="eyebrow">A LITTLE BIT OF EVERYTHING</div><h2>Find your kind of <span>local.</span></h2><p>From your next favourite meal to the expert around the corner.</p></div><Link className="text-link" to="/explore">Explore everything <ArrowRight size={16} /></Link></div>
         <CategoryGrid />
       </section>
       <section className="neighbourhood-section" id="how-it-works"><div className="content-width neighbourhood-inner"><div className="neighbourhood-art"><div className="sun-disc" /><div className="building building-one" /><div className="building building-two" /><div className="building building-three" /><div className="tree tree-one" /><div className="tree tree-two" /><div className="street-scribble" /><div className="neighbourhood-stamp"><span>MADE FOR</span><b>your<br />neighbourhood</b><span>AND THE PEOPLE IN IT</span></div></div><div className="neighbourhood-copy"><div className="eyebrow">LOCAL LOOKS GOOD ON YOU</div><h2>Every neighbourhood<br />has a <span>story.</span></h2><p>And the best way to find it is one small discovery at a time. Nearli brings the independent shops, brilliant makers and everyday favourites in your area into one easy place.</p><div className="value-points"><div><span className="value-icon"><Search size={17} /></span><span><b>Find what feels right</b><small>Search the places and services that make your day.</small></span></div><div><span className="value-icon"><Heart size={17} /></span><span><b>Back the businesses you love</b><small>Discover independent locals and help them thrive.</small></span></div><div><span className="value-icon"><MapPin size={17} /></span><span><b>Keep it close to home</b><small>Explore your street, your city, your way.</small></span></div></div></div></div></section>
-      <section className="section content-width featured-section"><div className="featured-heading"><div><div className="eyebrow">A GOOD PLACE TO START</div><h2>Little discoveries,<br /><span>close to home.</span></h2></div><div className="featured-note"><span className="featured-sun">✳</span><p>Fresh finds from<br />your corner of the world.</p></div></div><FeedSection compact /></section>
       <PricingSection />
       <section className="owner-cta-section"><div className="content-width owner-cta"><div className="cta-decoration">N.</div><div className="eyebrow">A BUSINESS WITH A STORY?</div><h2>Your next regular<br />might be <span>right nearby.</span></h2><p>Help more people discover what you do. Start with a simple introduction to your business, and we’ll take it from there.</p><div><Link to="/promote" className="button button-light">Introduce your business <ArrowRight size={16} /></Link><span className="cta-small">No online payment. Our team will be in touch.</span></div><div className="cta-orb orb-one" /><div className="cta-orb orb-two" /></div></section>
     </>
   )
 }
 
+function HomePromotionSections({ profile }: { profile: Profile | null }) {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['home-promotions'],
+    queryFn: async () => {
+      const [firstPage, secondPage] = await Promise.all([
+        fetchPosts({ page: 0 }),
+        fetchPosts({ page: 1 }),
+      ])
+      const uniquePosts = [...new Map([...firstPage, ...secondPage].map((post) => [post.id, post])).values()]
+      return {
+        elite: uniquePosts.filter((post) => post.subscription_plan === 'elite').slice(0, 6),
+        promotions: uniquePosts.filter((post) => post.subscription_plan !== 'elite').slice(0, 20),
+      }
+    },
+    enabled: isSupabaseConfigured,
+  })
+
+  return <div className="home-promotions">
+    <section className="section content-width home-elite-section">
+      <div className="section-heading"><div><div className="eyebrow"><BadgeCheck size={13} /> ELITE SPOTLIGHT</div><h2>Standout finds, <span>nearby.</span></h2><p>Discover featured offers from businesses promoting across Nearli.</p></div><Link className="text-link" to="/explore">Explore all offers <ArrowRight size={16} /></Link></div>
+      {isError ? <div className="empty-state"><p>Elite promotions couldn’t be loaded. Please try again later.</p></div>
+        : isLoading ? <FeedGrid posts={[]} loading profile={null} page={0} />
+          : data?.elite.length ? <div className="post-grid">{data.elite.map((post, index) => <PostCard post={post} key={post.id} index={index} profile={profile} />)}</div>
+            : <div className="home-promotion-empty"><Sparkles size={17} /><span>Elite promotions will appear here as businesses are featured.</span></div>}
+    </section>
+    <section className="section content-width home-all-promotions">
+      <div className="section-heading"><div><div className="eyebrow">FRESH LOCAL FINDS</div><h2>More offers to <span>explore.</span></h2><p>Browse the latest promotions from local businesses.</p></div><Link className="text-link" to="/explore">Find your offer <ArrowRight size={16} /></Link></div>
+      {isError ? <div className="empty-state"><p>Promotions couldn’t be loaded. Please try again later.</p></div>
+        : isLoading ? <FeedGrid posts={[]} loading profile={null} page={0} />
+          : data?.promotions.length ? <div className="post-grid">{data.promotions.map((post, index) => <PostCard post={post} key={post.id} index={index} profile={profile} />)}</div>
+            : <div className="home-promotion-empty"><Search size={17} /><span>No additional promotions are available yet. Check back soon.</span></div>}
+      {data?.promotions.length ? <div className="home-more-link"><Link className="button button-outline" to="/explore">Explore all promotions <ArrowRight size={14} /></Link></div> : null}
+    </section>
+  </div>
+}
+
 function ExploreSearch({ initialSearch = '' }: { initialSearch?: string }) {
   const [value, setValue] = useState(initialSearch)
   const navigate = useNavigate()
   const submit = (event: React.FormEvent) => { event.preventDefault(); navigate(`/explore${value ? `?q=${encodeURIComponent(value)}` : ''}`) }
-  return <form className="hero-search" onSubmit={submit}><span className="search-icon"><Search size={19} /></span><input value={value} onChange={(event) => setValue(event.target.value)} placeholder="What are you looking for?" aria-label="Search local businesses" /><span className="search-divider" /><button type="button" className="location-mini" onClick={() => navigate('/explore')}><MapPin size={16} /><span>Everywhere</span><ChevronDown size={14} /></button><button className="search-submit" aria-label="Search"><ArrowRight size={19} /></button></form>
+  return <form className="hero-search" onSubmit={submit}><span className="search-icon"><Search size={19} /></span><input value={value} onChange={(event) => setValue(event.target.value)} placeholder="Find an offer, place or service" aria-label="Find a local offer" /><span className="search-divider" /><button type="button" className="location-mini" onClick={() => navigate('/explore')}><MapPin size={16} /><span>Everywhere</span><ChevronDown size={14} /></button><button className="search-submit" aria-label="Find offers"><ArrowRight size={19} /></button></form>
 }
 
 function CategoryGrid() {
@@ -292,11 +331,6 @@ function LocationPicker({ onChange }: { onChange: (id: string | null) => void })
   </div>
 }
 
-function FeedSection({ compact = false }: { compact?: boolean }) {
-  const { data: posts = [], isLoading } = useQuery({ queryKey: ['posts', { page: 0 }], queryFn: () => fetchPosts({ page: 0 }), enabled: isSupabaseConfigured })
-  return <FeedGrid posts={compact ? posts.slice(0, 3) : posts} loading={isLoading} profile={null} page={0} />
-}
-
 function FeedGrid({ posts, loading, error, profile, onNext, page }: { posts: DiscoveryPost[]; loading: boolean; error?: boolean; profile: Profile | null; onNext?: () => void; page: number }) {
   if (!isSupabaseConfigured) return <div className="empty-state"><div className="empty-icon"><MapPin size={22} /></div><h3>Your next local find is waiting.</h3><p>Connect Supabase to see live businesses, offers and discoveries in your area.</p></div>
   if (loading) return <div className="post-grid">{[1, 2, 3].map((n) => <div className="post-skeleton" key={n}><div /><span /><span /></div>)}</div>
@@ -322,7 +356,7 @@ function PostCard({ post, index, profile }: { post: DiscoveryPost; index: number
     mutationFn: () => togglePostLike(post.id, liked),
     onMutate: async () => { const previous = liked; const previousCount = likeCount; setLiked(!previous); setLikeCount((count) => count + (previous ? -1 : 1)); return { previous, previousCount } },
     onError: (error, _variables, context) => { setLiked(context?.previous ?? false); setLikeCount(context?.previousCount ?? post.like_count); toast.error(profile ? error.message : 'Sign in to save a little love for this place.') },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); toast.success(liked ? 'Like removed' : 'Added to your likes') },
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); void queryClient.invalidateQueries({ queryKey: ['home-promotions'] }); toast.success(liked ? 'Like removed' : 'Added to your likes') },
   })
   const saveMutation = useMutation({
     mutationFn: () => toggleSavedPost(post.id, saved),
@@ -341,7 +375,7 @@ function PostCard({ post, index, profile }: { post: DiscoveryPost; index: number
     } else setShareOpen(true)
   }
   const openPost = () => { void recordAnalytics(post.id, 'view').catch((error) => console.error(error)); navigate(`/post/${post.slug}`) }
-  return <motion.article className="post-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * .045, duration: .28 }}><button className="post-image-button" onClick={openPost} aria-label={`View ${post.title}`}><img className="post-image" src={post.image_url} alt={post.title} loading="lazy" /><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan === 'elite' ? <BadgeCheck size={12} /> : post.subscription_plan === 'premium' ? <Sparkles size={12} /> : <span className="badge-dot" />}{post.subscription_plan}</span><span className="image-location"><MapPin size={12} />{post.location_name}</span></button><div className="post-body"><div className="post-business-row"><span className="business-monogram">{post.business_name?.slice(0, 1)}</span><span><b>{post.business_name}</b><small>{post.category_name} · {post.location_name}</small></span><span className="sponsored-label">Sponsored</span></div><button className="post-title-button" onClick={openPost}><h3>{post.title}</h3></button><p className="post-description">{post.description}</p><div className="post-stats"><span><Eye size={14} />{formatCount(post.view_count)}</span><span><Heart size={14} />{formatCount(likeCount)}</span><span><Share2 size={14} />{formatCount(post.share_count)}</span></div><div className="post-actions"><button className={`post-action ${liked ? 'liked' : ''}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} aria-label={liked ? 'Unlike post' : 'Like post'}><Heart size={17} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className={`post-action ${saved ? 'liked' : ''}`} onClick={() => { if (!profile) { toast('Sign in to save local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; saveMutation.mutate() }} aria-label={saved ? 'Remove saved post' : 'Save post'}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />{saved ? 'Saved' : 'Save'}</button><button className="post-action" onClick={() => navigator.share ? void share() : setShareOpen(true)}><Share2 size={16} />Share</button><button className="post-action post-view" onClick={openPost}>View <ArrowRight size={15} /></button></div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}</motion.article>
+  return <motion.article className="post-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * .045, duration: .28 }}><button className="post-image-button" onClick={openPost} aria-label={`View ${post.title}`}><img className="post-image" src={post.image_url} alt={post.title} loading="lazy" /><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan === 'elite' ? <BadgeCheck size={12} /> : post.subscription_plan === 'premium' ? <Sparkles size={12} /> : <span className="badge-dot" />}{post.subscription_plan}</span><span className="image-location"><MapPin size={12} />{post.location_name}</span></button><div className="post-body"><div className="post-business-row"><span className="business-monogram">{post.business_name?.slice(0, 1)}</span><span><b>{post.business_name}</b><small>{post.category_name} · {post.location_name}</small></span><span className="sponsored-label">Sponsored</span></div><button className="post-title-button" onClick={openPost}><h3>{post.title}</h3></button><p className="post-description">{post.description}</p><div className="post-stats"><span><Eye size={14} />{formatCount(post.view_count)}</span><span><Heart size={14} />{formatCount(likeCount)}</span><span><Share2 size={14} />{formatCount(post.share_count)}</span></div><div className="post-actions"><button className={`post-action ${liked ? 'liked' : ''}`} disabled={likeMutation.isPending} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; if (profile.role !== 'customer') { toast('Liking promotions is available for customer accounts.'); return }; likeMutation.mutate() }} aria-label={liked ? 'Unlike post' : 'Like post'}><Heart size={17} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className={`post-action ${saved ? 'liked' : ''}`} onClick={() => { if (!profile) { toast('Sign in to save local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; saveMutation.mutate() }} aria-label={saved ? 'Remove saved post' : 'Save post'}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />{saved ? 'Saved' : 'Save'}</button><button className="post-action" onClick={() => navigator.share ? void share() : setShareOpen(true)}><Share2 size={16} />Share</button><button className="post-action post-view" onClick={openPost}>View <ArrowRight size={15} /></button></div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}</motion.article>
 }
 
 function ShareDialog({ post, onClose, onShared }: { post: DiscoveryPost; onClose: () => void; onShared: () => void }) {
@@ -372,7 +406,7 @@ function PostPage({ profile }: { profile: Profile | null }) {
     mutationFn: () => togglePostLike(post!.id, liked),
     onMutate: () => { setLiked(!liked); setLikeCount((count) => count + (liked ? -1 : 1)) },
     onError: (error) => { setLiked(liked); setLikeCount(post?.like_count ?? 0); toast.error(error.message) },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['post', slug] }) },
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['post', slug] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); void queryClient.invalidateQueries({ queryKey: ['home-promotions'] }) },
   })
   const reportMutation = useMutation({
     mutationFn: ({ reason, description }: { reason: string; description: string }) => reportPost(post!.id, reason, description),
@@ -409,7 +443,7 @@ function PostPage({ profile }: { profile: Profile | null }) {
       catch (error) { if ((error as Error).name !== 'AbortError') toast.error('Could not share this post.') }
     } else setShareOpen(true)
   }
-  return <div className="post-detail content-width"><Link to="/explore" className="back-link"><ChevronLeft size={16} /> Back to discoveries</Link><div className="detail-grid"><img className="detail-image" src={post.image_url} alt={post.title} /><div className="detail-copy"><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan} · Sponsored</span><div className="eyebrow">{post.category_name} / {post.location_name}</div><h1>{post.title}</h1><p className="detail-description">{post.description}</p><div className="detail-business"><span className="business-monogram large">{post.business_name.slice(0, 1)}</span><span><b>{post.business_name}</b><small><MapPin size={13} />{post.location_name}</small></span></div><div className="detail-metrics"><span><Heart size={16} />{formatCount(likeCount)} likes</span><span><Eye size={16} />{formatCount(post.view_count)} views</span><span><Share2 size={16} />{formatCount(post.share_count)} shares</span></div><div className="detail-buttons"><button className={`button ${liked ? 'button-liked' : 'button-outline'}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} disabled={likeMutation.isPending}><Heart size={15} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className="button button-outline" onClick={() => void share()}><Share2 size={15} />Share</button><button className="button button-outline" onClick={() => { if (!profile) { toast('Sign in to report a post.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; setReportOpen(true) }}>Report</button>{post.website_url && <a className="button button-dark" href={post.website_url} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'website_click')}>Visit website <ExternalLink size={15} /></a>}{post.business_phone && <a className="button button-outline" href={`tel:${post.business_phone}`} onClick={() => void recordAnalytics(post.id, 'phone_click')}>Call business</a>}{post.whatsapp_number && <a className="button button-outline" href={`https://wa.me/${post.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'whatsapp_click')}>WhatsApp</a>}<Link className="button button-outline" to={`/explore?category=${post.category_slug}`}>More like this</Link></div>{!profile && <div className="sign-in-nudge"><LockKeyhole size={15} /> Sign in to like and save local businesses. <Link to="/login">Sign in</Link></div>}</div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}{reportOpen && <ReportDialog onClose={() => setReportOpen(false)} onSubmit={(values) => reportMutation.mutate(values)} submitting={reportMutation.isPending} />}</div>
+  return <div className="post-detail content-width"><Link to="/explore" className="back-link"><ChevronLeft size={16} /> Back to discoveries</Link><div className="detail-grid"><img className="detail-image" src={post.image_url} alt={post.title} /><div className="detail-copy"><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan} · Sponsored</span><div className="eyebrow">{post.category_name} / {post.location_name}</div><h1>{post.title}</h1><p className="detail-description">{post.description}</p><div className="detail-business"><span className="business-monogram large">{post.business_name.slice(0, 1)}</span><span><b>{post.business_name}</b><small><MapPin size={13} />{post.location_name}</small></span></div><div className="detail-metrics"><span><Heart size={16} />{formatCount(likeCount)} likes</span><span><Eye size={16} />{formatCount(post.view_count)} views</span><span><Share2 size={16} />{formatCount(post.share_count)} shares</span></div><div className="detail-buttons"><button className={`button ${liked ? 'button-liked' : 'button-outline'}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; if (profile.role !== 'customer') { toast('Liking promotions is available for customer accounts.'); return }; likeMutation.mutate() }} disabled={likeMutation.isPending}><Heart size={15} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className="button button-outline" onClick={() => void share()}><Share2 size={15} />Share</button><button className="button button-outline" onClick={() => { if (!profile) { toast('Sign in to report a post.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; setReportOpen(true) }}>Report</button>{post.website_url && <a className="button button-dark" href={post.website_url} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'website_click')}>Visit website <ExternalLink size={15} /></a>}{post.business_phone && <a className="button button-outline" href={`tel:${post.business_phone}`} onClick={() => void recordAnalytics(post.id, 'phone_click')}>Call business</a>}{post.whatsapp_number && <a className="button button-outline" href={`https://wa.me/${post.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'whatsapp_click')}>WhatsApp</a>}<Link className="button button-outline" to={`/explore?category=${post.category_slug}`}>More like this</Link></div>{!profile && <div className="sign-in-nudge"><LockKeyhole size={15} /> Sign in to like and save local businesses. <Link to="/login">Sign in</Link></div>}</div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}{reportOpen && <ReportDialog onClose={() => setReportOpen(false)} onSubmit={(values) => reportMutation.mutate(values)} submitting={reportMutation.isPending} />}</div>
 }
 
 function setMeta(key: string, value: string, attribute = 'name') {
@@ -429,6 +463,20 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: () => Promise<void> })
   const [role, setRole] = useState<'customer' | 'business_owner'>('business_owner')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const signInWithGoogle = async () => {
+    if (!supabase) { toast.error('Add Supabase credentials to .env before signing in.'); return }
+    setLoading(true)
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/explore` },
+      })
+      if (error) throw error
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Google sign-in failed.')
+      setLoading(false)
+    }
+  }
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!supabase) { toast.error('Add Supabase credentials to .env before signing in.'); return }
@@ -452,7 +500,7 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: () => Promise<void> })
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Authentication failed.') }
     finally { setLoading(false) }
   }
-  return <div className="auth-page content-width"><div className="auth-decoration"><div className="auth-decoration-circle" /><span>GOOD THINGS<br />HAPPEN NEARBY</span><div className="auth-decoration-pin"><Navigation size={22} fill="currentColor" /></div></div><div className="auth-card"><div className="eyebrow">{mode === 'login' ? 'WELCOME BACK' : 'A GOOD PLACE TO BEGIN'}</div><h1>{mode === 'login' ? 'Come on in.' : 'Find your people.'}</h1><p>{mode === 'login' ? 'Your neighbourhood has something new.' : 'Create your Nearli account to get started.'}</p>{mode === 'register' && <div className="role-choice"><button className={role === 'business_owner' ? 'selected' : ''} onClick={() => setRole('business_owner')} type="button"><Store size={16} /> Business owner</button><button className={role === 'customer' ? 'selected' : ''} onClick={() => setRole('customer')} type="button"><Users size={16} /> Customer</button></div>}<form onSubmit={submit} className="auth-form">{mode === 'register' && <label>Your name<input name="name" required placeholder="What should we call you?" autoComplete="name" /></label>}<label>Email address<input name="email" required type="email" placeholder="you@example.com" autoComplete="email" /></label><label>Password<input name="password" required type="password" minLength={8} placeholder="At least 8 characters" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label><button className="button button-dark auth-submit" disabled={loading}>{loading ? <LoaderCircle className="spin" size={17} /> : mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16} /></button></form><div className="auth-switch">{mode === 'login' ? 'New to Nearli?' : 'Already have an account?'} <button onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></div><div className="auth-safety"><ShieldCheck size={15} /> Your account role is assigned securely when you sign up. Admin access can only be granted by an existing administrator.</div></div></div>
+  return <div className="auth-page content-width"><div className="auth-decoration"><div className="auth-decoration-circle" /><span>GOOD THINGS<br />HAPPEN NEARBY</span><div className="auth-decoration-pin"><Navigation size={22} fill="currentColor" /></div></div><div className="auth-card"><div className="eyebrow">{mode === 'login' ? 'WELCOME BACK' : 'A GOOD PLACE TO BEGIN'}</div><h1>{mode === 'login' ? 'Come on in.' : 'Find your people.'}</h1><p>{mode === 'login' ? 'Your neighbourhood has something new.' : 'Create your Nearli account to get started.'}</p>{mode === 'register' && <div className="role-choice"><button className={role === 'business_owner' ? 'selected' : ''} onClick={() => setRole('business_owner')} type="button"><Store size={16} /> Business owner</button><button className={role === 'customer' ? 'selected' : ''} onClick={() => setRole('customer')} type="button"><Users size={16} /> Customer</button></div>}<form onSubmit={submit} className="auth-form">{mode === 'register' && <label>Your name<input name="name" required placeholder="What should we call you?" autoComplete="name" /></label>}<label>Email address<input name="email" required type="email" placeholder="you@example.com" autoComplete="email" /></label><label>Password<input name="password" required type="password" minLength={8} placeholder="At least 8 characters" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label><button className="button button-dark auth-submit" disabled={loading}>{loading ? <LoaderCircle className="spin" size={17} /> : mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16} /></button></form>{mode === 'login' && <><div className="auth-or"><span>or continue with</span></div><button className="google-sign-in" type="button" onClick={() => void signInWithGoogle()} disabled={loading}><svg aria-hidden="true" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" /><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 38.05 46.98 31.91 46.98 24.55Z" /><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.55 2.56 10.78l7.97-6.19Z" /><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" /></svg>Continue with Google</button><p className="google-account-note">New Google accounts are created as customer accounts.</p></>}<div className="auth-switch">{mode === 'login' ? 'New to Nearli?' : 'Already have an account?'} <button onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></div><div className="auth-safety"><ShieldCheck size={15} /> Your account role is assigned securely when you sign up. Admin access can only be granted by an existing administrator.</div></div></div>
 }
 
 const requestSchema = z.object({
