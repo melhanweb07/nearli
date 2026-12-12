@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm, type UseFormRegister, type UseFormRegisterReturn, type UseFormSetValue } from 'react-hook-form'
@@ -71,6 +71,7 @@ function useProfile() {
 
 function App() {
   const auth = useProfile()
+  const location = useLocation()
   const [mobileMenu, setMobileMenu] = useState(false)
   const queryClient = useQueryClient()
   const logout = async () => {
@@ -80,15 +81,30 @@ function App() {
     else { auth.setProfile(null); toast.success('You are signed out.') }
   }
   const dashboardPath = auth.profile?.role === 'admin' ? '/admin' : '/dashboard'
+  useEffect(() => {
+    document.body.classList.toggle('menu-open', mobileMenu)
+    if (!mobileMenu) return () => document.body.classList.remove('menu-open')
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMobileMenu(false) }
+    const desktop = window.matchMedia('(min-width: 901px)')
+    const closeOnDesktop = () => { if (desktop.matches) setMobileMenu(false) }
+    window.addEventListener('keydown', closeOnEscape)
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => {
+      document.body.classList.remove('menu-open')
+      window.removeEventListener('keydown', closeOnEscape)
+      desktop.removeEventListener('change', closeOnDesktop)
+    }
+  }, [mobileMenu])
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${location.pathname === '/' ? `home-shell${isSupabaseConfigured ? '' : ' home-shell-setup'}` : ''}`}>
       {!isSupabaseConfigured && <div className="setup-banner"><CircleHelp size={15} /> Supabase isn’t connected yet. Add your project keys to <code>.env</code> to enable live data and account features.</div>}
+      <button className={`menu-backdrop ${mobileMenu ? 'is-open' : ''}`} onClick={() => setMobileMenu(false)} aria-label="Close navigation" tabIndex={mobileMenu ? 0 : -1} />
       <header className="site-header">
         <div className="header-inner">
           <Link className="brand" to="/" aria-label="Nearli home"><span className="brand-mark"><Navigation size={19} fill="currentColor" /></span>nearli<span className="brand-dot">.</span></Link>
-          <nav className={`main-nav ${mobileMenu ? 'open' : ''}`}>
-            <Link to="/explore" onClick={() => setMobileMenu(false)}>Explore</Link>
+          <nav id="site-nav" aria-label="Primary" className={`main-nav ${mobileMenu ? 'open' : ''}`}>
+            <Link to="/explore" aria-current={location.pathname === '/explore' ? 'page' : undefined} onClick={() => setMobileMenu(false)}>Explore</Link>
             <a href="/#categories" onClick={() => setMobileMenu(false)}>Categories</a>
             <a href="/#how-it-works" onClick={() => setMobileMenu(false)}>How it works</a>
             <a href="/#pricing" onClick={() => setMobileMenu(false)}>Pricing</a>
@@ -102,7 +118,7 @@ function App() {
               </>
             ) : <><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark header-cta" to="/promote">Promote your business <ArrowRight size={15} /></Link></>}
           </div>
-          <button className="mobile-menu-button" onClick={() => setMobileMenu((open) => !open)} aria-label="Toggle navigation">{mobileMenu ? <X /> : <Menu />}</button>
+          <button className={`mobile-menu-button ${mobileMenu ? 'is-open' : ''}`} onClick={() => setMobileMenu((open) => !open)} aria-controls="site-nav" aria-expanded={mobileMenu} aria-label={mobileMenu ? 'Close menu' : 'Open menu'}>{mobileMenu ? <X /> : <Menu />}</button>
         </div>
       </header>
       <main>
@@ -168,16 +184,15 @@ function HomePage({ profile }: { profile: Profile | null }) {
     <>
       <section className="hero-section">
         <div className="hero-inner content-width">
-          <div className="hero-copy" ref={heroContentRef}>
-            <div className="eyebrow hero-eyebrow"><span className="eyebrow-dot" /> YOUR CITY, A LITTLE CLOSER</div>
-            <h1 className="hero-heading">Find your next<br /><span>local offer.</span></h1>
-            <p className="hero-subtitle">Discover nearby promotions, independent shops and local services worth finding.</p>
-            <ExploreSearch />
-            <Link className="hero-browse-link" to="/explore">Browse all offers <ArrowRight size={14} /></Link>
-            <div className="hero-trust"><div className="trust-avatars"><span>V</span><span>A</span><span>M</span><span>+</span></div><span>Made for local discovery</span><span className="trust-divider" /><span><MapPin size={14} /> Around your corner</span></div>
-          </div>
           <Suspense fallback={<div className="hero-art hero-art-loading" aria-hidden="true" />}><HeroParticleVisual /></Suspense>
-          <div className="hero-bottom-note"><span>01</span><span className="note-line" /> A more local kind of discovery</div>
+          <div className="hero-copy" ref={heroContentRef}>
+            <div className="hero-badge"><Sparkles size={16} /> LOCAL DISCOVERY, A LITTLE CLOSER</div>
+            <h1 className="hero-heading">Find your next<br /><span>local favorite.</span></h1>
+            <p className="hero-subtitle">Discover neighborhood offers, independent shops and useful local services—all in one place.</p>
+            <ExploreSearch />
+            <div className="hero-actions"><Link className="hero-primary-action" to="/explore">Explore local offers <ArrowRight size={16} /></Link><Link className="hero-secondary-action" to="/promote">Promote your business <ArrowUpRight size={15} /></Link></div>
+            <div className="hero-trust hero-highlights"><span><Search size={16} /><b>Find local offers</b><small>Worth a closer look</small></span><span><MapPin size={16} /><b>Explore your area</b><small>State to district</small></span><span><Heart size={16} /><b>Support local shops</b><small>Discover your next favorite</small></span></div>
+          </div>
         </div>
       </section>
       <HomePromotionSections profile={profile} />
@@ -443,7 +458,12 @@ function PostPage({ profile }: { profile: Profile | null }) {
       catch (error) { if ((error as Error).name !== 'AbortError') toast.error('Could not share this post.') }
     } else setShareOpen(true)
   }
-  return <div className="post-detail content-width"><Link to="/explore" className="back-link"><ChevronLeft size={16} /> Back to discoveries</Link><div className="detail-grid"><img className="detail-image" src={post.image_url} alt={post.title} /><div className="detail-copy"><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan} · Sponsored</span><div className="eyebrow">{post.category_name} / {post.location_name}</div><h1>{post.title}</h1><p className="detail-description">{post.description}</p><div className="detail-business"><span className="business-monogram large">{post.business_name.slice(0, 1)}</span><span><b>{post.business_name}</b><small><MapPin size={13} />{post.location_name}</small></span></div><div className="detail-metrics"><span><Heart size={16} />{formatCount(likeCount)} likes</span><span><Eye size={16} />{formatCount(post.view_count)} views</span><span><Share2 size={16} />{formatCount(post.share_count)} shares</span></div><div className="detail-buttons"><button className={`button ${liked ? 'button-liked' : 'button-outline'}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; if (profile.role !== 'customer') { toast('Liking promotions is available for customer accounts.'); return }; likeMutation.mutate() }} disabled={likeMutation.isPending}><Heart size={15} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className="button button-outline" onClick={() => void share()}><Share2 size={15} />Share</button><button className="button button-outline" onClick={() => { if (!profile) { toast('Sign in to report a post.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; setReportOpen(true) }}>Report</button>{post.website_url && <a className="button button-dark" href={post.website_url} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'website_click')}>Visit website <ExternalLink size={15} /></a>}{post.business_phone && <a className="button button-outline" href={`tel:${post.business_phone}`} onClick={() => void recordAnalytics(post.id, 'phone_click')}>Call business</a>}{post.whatsapp_number && <a className="button button-outline" href={`https://wa.me/${post.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'whatsapp_click')}>WhatsApp</a>}<Link className="button button-outline" to={`/explore?category=${post.category_slug}`}>More like this</Link></div>{!profile && <div className="sign-in-nudge"><LockKeyhole size={15} /> Sign in to like and save local businesses. <Link to="/login">Sign in</Link></div>}</div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}{reportOpen && <ReportDialog onClose={() => setReportOpen(false)} onSubmit={(values) => reportMutation.mutate(values)} submitting={reportMutation.isPending} />}</div>
+  const shopLocation = [post.business_address, post.business_location_name].filter(Boolean).join(', ')
+  const mapQuery = post.business_latitude != null && post.business_longitude != null
+    ? `${post.business_latitude},${post.business_longitude}`
+    : [post.business_name, shopLocation].filter(Boolean).join(', ')
+  const mapUrl = mapQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}` : null
+  return <div className="post-detail content-width"><Link to="/explore" className="back-link"><ChevronLeft size={16} /> Back to discoveries</Link><div className="detail-grid"><img className="detail-image" src={post.image_url} alt={post.title} /><div className="detail-copy"><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan} · Sponsored</span><div className="eyebrow">{post.category_name} / {post.location_name}</div><h1>{post.title}</h1><p className="detail-description">{post.description}</p><div className="detail-business"><span className="business-monogram large">{post.business_name.slice(0, 1)}</span><span><b>{post.business_name}</b><small><MapPin size={13} />{post.business_location_name || post.location_name}</small></span></div>{shopLocation && <div className="detail-shop-location"><span className="detail-shop-location-icon"><MapPin size={17} /></span><span className="detail-shop-location-copy"><b>Shop location</b><small>{shopLocation}</small></span>{mapUrl && <a href={mapUrl} target="_blank" rel="noreferrer">Open in Maps <ExternalLink size={13} /></a>}</div>}<div className="detail-metrics"><span><Heart size={16} />{formatCount(likeCount)} likes</span><span><Eye size={16} />{formatCount(post.view_count)} views</span><span><Share2 size={16} />{formatCount(post.share_count)} shares</span></div><div className="detail-buttons"><button className={`button ${liked ? 'button-liked' : 'button-outline'}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; if (profile.role !== 'customer') { toast('Liking promotions is available for customer accounts.'); return }; likeMutation.mutate() }} disabled={likeMutation.isPending}><Heart size={15} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className="button button-outline" onClick={() => void share()}><Share2 size={15} />Share</button><button className="button button-outline" onClick={() => { if (!profile) { toast('Sign in to report a post.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; setReportOpen(true) }}>Report</button>{post.website_url && <a className="button button-dark" href={post.website_url} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'website_click')}>Visit website <ExternalLink size={15} /></a>}{post.business_phone && <a className="button button-outline" href={`tel:${post.business_phone}`} onClick={() => void recordAnalytics(post.id, 'phone_click')}>Call business</a>}{post.whatsapp_number && <a className="button button-outline" href={`https://wa.me/${post.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'whatsapp_click')}>WhatsApp</a>}<Link className="button button-outline" to={`/explore?category=${post.category_slug}`}>More like this</Link></div>{!profile && <div className="sign-in-nudge"><LockKeyhole size={15} /> Sign in to like and save local businesses. <Link to="/login">Sign in</Link></div>}</div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}{reportOpen && <ReportDialog onClose={() => setReportOpen(false)} onSubmit={(values) => reportMutation.mutate(values)} submitting={reportMutation.isPending} />}</div>
 }
 
 function setMeta(key: string, value: string, attribute = 'name') {

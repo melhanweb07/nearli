@@ -64,12 +64,48 @@ const fragmentShader = `
     float radius = length(point);
     if (radius > 0.5) discard;
     float glow = smoothstep(0.5, 0.04, radius);
-    vec3 lavender = vec3(0.48, 0.39, 0.86);
-    vec3 pearl = vec3(0.91, 0.89, 0.99);
-    vec3 grey = vec3(0.66, 0.65, 0.74);
+    vec3 lavender = vec3(0.59, 0.46, 1.0);
+    vec3 pearl = vec3(1.0, 0.99, 1.0);
+    vec3 grey = vec3(0.72, 0.70, 0.82);
     vec3 color = mix(grey, lavender, vTone);
     color = mix(color, pearl, vDepth * 0.72);
-    gl_FragColor = vec4(color, glow * vAlpha * 0.82);
+    gl_FragColor = vec4(color, glow * vAlpha * 0.98);
+  }
+`
+
+const sparkleVertexShader = `
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aBrightness;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uMotion;
+  varying float vBrightness;
+  void main() {
+    vec3 p = position;
+    p.x += sin(uTime * 0.12 + aPhase) * 0.012 * uMotion;
+    p.y += cos(uTime * 0.1 + aPhase * 1.3) * 0.015 * uMotion;
+    vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    gl_PointSize = aSize * uPixelRatio * (5.0 / max(2.0, -mvPosition.z));
+    float twinkle = 0.45 + 0.95 * (0.5 + 0.5 * sin(uTime * 0.8 + aPhase * 3.0)) * uMotion;
+    vBrightness = aBrightness * mix(0.7, twinkle, uMotion);
+  }
+`
+
+const sparkleFragmentShader = `
+  varying float vBrightness;
+  void main() {
+    vec2 p = gl_PointCoord - 0.5;
+    float radius = length(p);
+    float halo = 1.0 - smoothstep(0.08, 0.5, radius);
+    float core = 1.0 - smoothstep(0.0, 0.16, radius);
+    float horizontalRay = (1.0 - smoothstep(0.0, 0.055, abs(p.y))) * (1.0 - smoothstep(0.08, 0.48, abs(p.x)));
+    float verticalRay = (1.0 - smoothstep(0.0, 0.055, abs(p.x))) * (1.0 - smoothstep(0.08, 0.48, abs(p.y)));
+    float alpha = max(halo * 0.38, max(core, max(horizontalRay, verticalRay) * 0.82));
+    vec3 violet = vec3(0.64, 0.52, 1.0);
+    vec3 pearl = vec3(1.0, 0.98, 1.0);
+    gl_FragColor = vec4(mix(violet, pearl, clamp(vBrightness, 0.0, 1.0)), alpha * min(vBrightness * 1.08, 1.4));
   }
 `
 
@@ -163,7 +199,43 @@ export default function HeroParticleVisual() {
       blending: THREE.AdditiveBlending,
     })
     const points = new THREE.Points(geometry, material)
-    scene.add(points)
+    points.renderOrder = 1
+
+    const sparkleCount = isMobile ? 520 : 1450
+    const sparkleGeometry = new THREE.BufferGeometry()
+    const sparklePositions = new Float32Array(sparkleCount * 3)
+    const sparkleSizes = new Float32Array(sparkleCount)
+    const sparklePhases = new Float32Array(sparkleCount)
+    const sparkleBrightness = new Float32Array(sparkleCount)
+    for (let i = 0; i < sparkleCount; i++) {
+      sparklePositions[i * 3] = random() * 2 - 1
+      sparklePositions[i * 3 + 1] = random() * 2 - 1
+      sparklePositions[i * 3 + 2] = 0
+      const sparkleScale = random()
+      sparkleSizes[i] = sparkleScale > 0.975 ? 4.2 + random() * 1.8 : 1.15 + random() * 2.1
+      sparklePhases[i] = random() * Math.PI * 2
+      sparkleBrightness[i] = 0.62 + random() * 0.38
+    }
+    sparkleGeometry.setAttribute('position', new THREE.BufferAttribute(sparklePositions, 3))
+    sparkleGeometry.setAttribute('aSize', new THREE.BufferAttribute(sparkleSizes, 1))
+    sparkleGeometry.setAttribute('aPhase', new THREE.BufferAttribute(sparklePhases, 1))
+    sparkleGeometry.setAttribute('aBrightness', new THREE.BufferAttribute(sparkleBrightness, 1))
+    const sparkleUniforms = {
+      uTime: { value: 0 },
+      uPixelRatio: { value: 1 },
+      uMotion: { value: reducedMotion ? 0 : 1 },
+    }
+    const sparkleMaterial = new THREE.ShaderMaterial({
+      uniforms: sparkleUniforms,
+      vertexShader: sparkleVertexShader,
+      fragmentShader: sparkleFragmentShader,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    const sparkles = new THREE.Points(sparkleGeometry, sparkleMaterial)
+    sparkles.position.z = -0.65
+    scene.add(sparkles, points)
 
     let frame = 0
     let elapsed = 0
@@ -182,6 +254,9 @@ export default function HeroParticleVisual() {
       camera.aspect = width / height
       camera.updateProjectionMatrix()
       uniforms.uPixelRatio.value = renderer.getPixelRatio()
+      sparkleUniforms.uPixelRatio.value = renderer.getPixelRatio()
+      const sparkleViewHeight = 2 * (camera.position.z - sparkles.position.z) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      sparkles.scale.set(sparkleViewHeight * camera.aspect / 2, sparkleViewHeight / 2, 1)
     }
     const movePointer = (event: PointerEvent) => {
       const bounds = host.getBoundingClientRect()
@@ -201,6 +276,7 @@ export default function HeroParticleVisual() {
       const delta = Math.min(clock.getDelta(), 0.05)
       elapsed += delta
       uniforms.uTime.value = elapsed
+      sparkleUniforms.uTime.value = elapsed
       uniforms.uPointerActive.value = THREE.MathUtils.damp(uniforms.uPointerActive.value, 0, 0.25, delta) * (uniforms.uPointerActive.value > 0.02 ? 1 : 0)
       points.position.x = THREE.MathUtils.damp(points.position.x, pointerX * 0.08, 2.2, delta)
       points.position.y = THREE.MathUtils.damp(points.position.y, pointerY * 0.055, 2.2, delta)
@@ -244,6 +320,8 @@ export default function HeroParticleVisual() {
       document.removeEventListener('visibilitychange', onVisibility)
       geometry.dispose()
       material.dispose()
+      sparkleGeometry.dispose()
+      sparkleMaterial.dispose()
       renderer.dispose()
     }
   }, [])
@@ -264,8 +342,8 @@ export default function HeroParticleVisual() {
     <div className="hero-art-rings" aria-hidden="true"><span /><span /><span /></div>
     {!webgl && <div className="hero-static-orb" aria-hidden="true" />}
     <div className="hero-visual-cards" ref={cardsRef}>
-      <div className="hero-float-card hero-card-location"><span className="hero-card-icon"><MapPin size={16} /></span><span><b>Vellore, TN</b><small>Your city is full of surprises.</small></span><ArrowUpRight size={14} /></div>
-      <div className="hero-float-card hero-card-discovery"><span className="hero-card-icon discovery-icon"><Sparkles size={16} /></span><span><b>Something lovely</b><small>Just around the corner.</small></span></div>
+      <div className="hero-float-card hero-card-location"><span className="hero-card-icon"><MapPin size={16} /></span><span><b>Browse your district</b><small>Find places close to home.</small></span><ArrowUpRight size={14} /></div>
+      <div className="hero-float-card hero-card-discovery"><span className="hero-card-icon discovery-icon"><Sparkles size={16} /></span><span><b>A good local find</b><small>Promotions from independent shops.</small></span></div>
       <div className="hero-category hero-category-shopping"><ShoppingBag size={13} /><span>Shopping</span></div>
       <div className="hero-category hero-category-food"><Utensils size={13} /><span>Food</span></div>
       <div className="hero-category hero-category-services"><BriefcaseBusiness size={13} /><span>Services</span></div>

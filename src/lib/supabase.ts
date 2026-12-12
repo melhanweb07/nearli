@@ -35,6 +35,10 @@ export interface DiscoveryPost {
   category_name: string
   category_slug: string
   location_name: string
+  business_address: string | null
+  business_location_name: string | null
+  business_latitude: number | null
+  business_longitude: number | null
 }
 
 export interface Category {

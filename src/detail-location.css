@@ -1,0 +1,70 @@
+.detail-shop-location {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #e8e5f2;
+  border-radius: 9px;
+  background: linear-gradient(120deg, #f8f7ff, #fff);
+}
+
+.detail-shop-location-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border: 1px solid #e4dfff;
+  border-radius: 9px;
+  background: #efedff;
+  color: #7164d1;
+}
+
+.detail-shop-location-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.detail-shop-location-copy b {
+  color: #3e4250;
+  font-size: 10px;
+}
+
+.detail-shop-location-copy small {
+  color: #777d8a;
+  font-size: 9px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.detail-shop-location > a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: #6558cb;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.detail-shop-location > a:hover {
+  color: #4437ad;
+}
+
+@media (max-width: 560px) {
+  .detail-shop-location {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+
+  .detail-shop-location-copy {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .detail-shop-location > a {
+    margin-left: 43px;
+  }
+}
