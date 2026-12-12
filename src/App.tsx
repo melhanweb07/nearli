@@ -1,0 +1,591 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useForm, type UseFormRegister } from 'react-hook-form'
+import { z } from 'zod'
+import { motion } from 'framer-motion'
+import {
+  ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, Bookmark,
+  Building2, Check, ChevronDown, ChevronLeft, CircleHelp, Compass,
+  ExternalLink, Eye, Facebook, Filter, Heart, LoaderCircle, LockKeyhole,
+  LogOut, MapPin, Menu, MessageCircle, Navigation, Plus, Search, Share2, ShieldCheck,
+  Sparkles, Store, TicketPercent, TrendingUp, Users, WalletCards, X,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  confirmManualPayment, createMarketingImagePreview, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations,
+  fetchMyLikes, fetchMySavedPosts, fetchNotifications, fetchOwnerAnalytics, fetchOwnerRequests, fetchPostBySlug,
+  fetchPosts, fetchProfile, markNotificationRead, publishRequest, recordAnalytics, reportPost,
+  reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, type FeedFilters,
+} from './lib/api'
+import { isSupabaseConfigured, supabase, type DiscoveryPost, type Profile } from './lib/supabase'
+
+const OwnerAnalyticsChart = lazy(() => import('./components/OwnerAnalyticsChart'))
+
+const plans = [
+  { id: 'normal', name: 'Normal', price: 250, detail: 'A strong start for neighbourhood visibility', icon: Compass, className: 'normal' },
+  { id: 'premium', name: 'Premium', price: 300, detail: 'Priority placement across your target area', icon: Sparkles, className: 'premium' },
+  { id: 'elite', name: 'Elite', price: 450, detail: 'Stand out in discovery across every location', icon: BadgeCheck, className: 'elite' },
+] as const
+
+const categoryIcons: Record<string, string> = {
+  restaurants: '01', fashion: '02', electronics: '03', grocery: '04', supermarkets: '05',
+  'gyms-fitness': '06', beauty: '07', 'real-estate': '08', education: '09',
+  healthcare: '10', 'home-interiors': '11', construction: '12', automobile: '13',
+  jewellery: '14', 'other-services': '15',
+}
+
+function ReportDialog({ onClose, onSubmit, submitting }: { onClose: () => void; onSubmit: (values: { reason: string; description: string }) => void; submitting: boolean }) {
+  const [reason, setReason] = useState('')
+  const [description, setDescription] = useState('')
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><motion.div className="share-modal" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}><button className="modal-close" onClick={onClose}><X size={17} /></button><div className="eyebrow">HELP KEEP NEARLI USEFUL</div><h3>Report this promotion.</h3><p>Our team will review your report.</p><form className="report-form" onSubmit={(event) => { event.preventDefault(); if (reason) onSubmit({ reason, description }) }}><label>What’s the issue?<select value={reason} onChange={(event) => setReason(event.target.value)} required><option value="">Choose a reason</option><option>Misleading information</option><option>Inappropriate content</option><option>Expired or unavailable offer</option><option>Other</option></select></label><label>Anything else we should know?<textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1000} /></label><button className="button button-dark" disabled={!reason || submitting}>{submitting ? <LoaderCircle size={15} className="spin" /> : 'Send report'}</button></form></motion.div></div>
+}
+
+function useProfile() {
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [loading, setLoading] = useState(Boolean(supabase))
+  const refresh = useCallback(async () => {
+    if (!supabase) { setLoading(false); return }
+    const { data } = await supabase.auth.getSession()
+    if (!data.session?.user) { setProfile(null); setLoading(false); return }
+    try { setProfile(await fetchProfile(data.session.user.id)) } catch (error) {
+      console.error(error)
+      setProfile(null)
+    } finally { setLoading(false) }
+  }, [])
+  useEffect(() => {
+    void refresh()
+    if (!supabase) return
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session?.user) { setProfile(null); setLoading(false); return }
+      setLoading(true)
+      void fetchProfile(session.user.id).then(setProfile).catch((error) => { console.error(error); setProfile(null) }).finally(() => setLoading(false))
+    })
+    return () => listener.subscription.unsubscribe()
+  }, [refresh])
+  return { profile, loading, refresh, setProfile }
+}
+
+function App() {
+  const auth = useProfile()
+  const [mobileMenu, setMobileMenu] = useState(false)
+  const queryClient = useQueryClient()
+  const logout = async () => {
+    if (!supabase) return
+    const { error } = await supabase.auth.signOut()
+    if (error) toast.error(error.message)
+    else { auth.setProfile(null); toast.success('You are signed out.') }
+  }
+  const dashboardPath = auth.profile?.role === 'admin' ? '/admin' : '/dashboard'
+
+  return (
+    <div className="app-shell">
+      {!isSupabaseConfigured && <div className="setup-banner"><CircleHelp size={15} /> Supabase isn’t connected yet. Add your project keys to <code>.env</code> to enable live data and account features.</div>}
+      <header className="site-header">
+        <div className="header-inner">
+          <Link className="brand" to="/" aria-label="Nearli home"><span className="brand-mark"><Navigation size={19} fill="currentColor" /></span>nearli<span className="brand-dot">.</span></Link>
+          <nav className={`main-nav ${mobileMenu ? 'open' : ''}`}>
+            <Link to="/explore" onClick={() => setMobileMenu(false)}>Explore</Link>
+            <a href="/#categories" onClick={() => setMobileMenu(false)}>Categories</a>
+            <a href="/#how-it-works" onClick={() => setMobileMenu(false)}>How it works</a>
+            <a href="/#pricing" onClick={() => setMobileMenu(false)}>Pricing</a>
+          </nav>
+          <div className="header-actions">
+            {auth.profile ? (
+              <>
+                <NotificationBell />
+                <Link to={dashboardPath} className="header-dashboard"><span className="avatar">{auth.profile.full_name?.slice(0, 1) || 'U'}</span><span className="header-user">{auth.profile.full_name || 'My account'}</span></Link>
+                <button className="icon-button logout-button" onClick={logout} title="Sign out"><LogOut size={17} /></button>
+              </>
+            ) : <><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark header-cta" to="/promote">Promote your business <ArrowRight size={15} /></Link></>}
+          </div>
+          <button className="mobile-menu-button" onClick={() => setMobileMenu((open) => !open)} aria-label="Toggle navigation">{mobileMenu ? <X /> : <Menu />}</button>
+        </div>
+      </header>
+      <main>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/explore" element={<ExplorePage profile={auth.profile} />} />
+          <Route path="/post/:slug" element={<PostPage profile={auth.profile} />} />
+          <Route path="/login" element={auth.profile ? <Navigate to={dashboardPath} replace /> : <AuthPage onAuthenticated={auth.refresh} />} />
+          <Route path="/promote" element={<RequestPage profile={auth.profile} />} />
+          <Route path="/dashboard" element={<OwnerDashboard profile={auth.profile} loading={auth.loading} />} />
+          <Route path="/admin" element={<AdminDashboard profile={auth.profile} loading={auth.loading} queryClient={queryClient} />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </main>
+      <Footer />
+    </div>
+  )
+}
+
+function NotificationBell() {
+  const [open, setOpen] = useState(false)
+  const queryClient = useQueryClient()
+  const { data: notifications = [] } = useQuery({ queryKey: ['notifications'], queryFn: fetchNotifications, enabled: Boolean(supabase) })
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    let channel: ReturnType<typeof supabase.channel> | undefined
+    void supabase.auth.getUser().then(({ data, error }) => {
+      if (error) throw error
+      if (!data.user || !active) return
+      channel = supabase
+        .channel(`notifications-${data.user.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${data.user.id}` }, () => {
+          void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+        })
+        .subscribe()
+    }).catch((error) => console.error('Notification realtime subscription failed:', error))
+    return () => {
+      active = false
+      if (channel && supabase) void supabase.removeChannel(channel)
+    }
+  }, [queryClient])
+  const unread = notifications.filter((item: any) => !item.is_read).length
+  const markRead = useMutation({
+    mutationFn: markNotificationRead,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onError: (error) => toast.error(error.message),
+  })
+  return <div className="notification-wrap"><button className="icon-button notification-button" aria-label="Notifications" onClick={() => setOpen((value) => !value)}><MessageCircle size={17} />{unread > 0 && <span className="notification-count">{unread > 9 ? '9+' : unread}</span>}</button>{open && <div className="notification-popover"><div className="notification-heading"><b>Your updates</b><span>{unread} unread</span></div>{notifications.length ? notifications.slice(0, 8).map((notification: any) => <button className={`notification-item ${notification.is_read ? 'read' : ''}`} key={notification.id} onClick={() => { if (!notification.is_read) markRead.mutate(notification.id) }}><span className="notification-dot" /><span><b>{notification.title}</b><small>{notification.message}</small><time>{new Date(notification.created_at).toLocaleDateString()}</time></span></button>) : <div className="notification-empty">Nothing new for now.</div>}</div>}</div>
+}
+
+function HomePage() {
+  return (
+    <>
+      <section className="hero-section">
+        <div className="hero-inner content-width">
+          <motion.div className="hero-copy" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55 }}>
+            <div className="eyebrow"><span className="eyebrow-dot" /> YOUR CITY, A LITTLE CLOSER</div>
+            <h1>Good things are<br />happening <span>near you.</span></h1>
+            <p className="hero-subtitle">Find the places, people and little-known gems that make your neighbourhood feel like yours.</p>
+            <ExploreSearch />
+            <div className="hero-trust"><div className="trust-avatars"><span>V</span><span>A</span><span>M</span><span>+</span></div><span>Made for local discovery</span><span className="trust-divider" /><span><MapPin size={14} /> Around your corner</span></div>
+          </motion.div>
+          <motion.div className="hero-art" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: .12, duration: .65 }}>
+            <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
+            <div className="art-map-grid"><span className="map-street street-a" /><span className="map-street street-b" /><span className="map-street street-c" /><span className="map-street street-d" /><span className="map-park" /><span className="map-water" /></div>
+            <div className="map-pin pin-main"><Navigation size={20} fill="currentColor" /><span className="pin-pulse" /></div>
+            <div className="map-pin pin-small pin-cafe"><span>☕</span></div><div className="map-pin pin-small pin-shop"><span>✦</span></div><div className="map-pin pin-small pin-flower"><span>❋</span></div>
+            <div className="map-label label-cafe"><span className="label-icon coral">C</span><span><b>Something lovely</b><small>Just around the corner</small></span><ArrowUpRight size={14} /></div>
+            <div className="map-label label-open"><span className="open-dot" /><span>Little places, big finds</span></div>
+            <div className="map-caption"><span className="caption-ring"><MapPin size={15} /></span><span><b>Vellore, TN</b><small>Your city is full of surprises</small></span><ChevronDown size={15} /></div>
+            <span className="art-sparkle sparkle-a">✳</span><span className="art-sparkle sparkle-b">✳</span>
+          </motion.div>
+          <div className="hero-bottom-note"><span>01</span><span className="note-line" /> A more local kind of discovery</div>
+        </div>
+      </section>
+      <section className="trust-strip"><div className="content-width trust-strip-inner"><span>Discover more of your neighbourhood</span><div><span><MapPin size={15} /> Hyperlocal by design</span><span><ShieldCheck size={15} /> Thoughtfully curated</span><span><Sparkles size={15} /> Powered by local stories</span></div></div></section>
+      <section className="section content-width" id="categories">
+        <div className="section-heading"><div><div className="eyebrow">A LITTLE BIT OF EVERYTHING</div><h2>Find your kind of <span>local.</span></h2><p>From your next favourite meal to the expert around the corner.</p></div><Link className="text-link" to="/explore">Explore everything <ArrowRight size={16} /></Link></div>
+        <CategoryGrid />
+      </section>
+      <section className="neighbourhood-section" id="how-it-works"><div className="content-width neighbourhood-inner"><div className="neighbourhood-art"><div className="sun-disc" /><div className="building building-one" /><div className="building building-two" /><div className="building building-three" /><div className="tree tree-one" /><div className="tree tree-two" /><div className="street-scribble" /><div className="neighbourhood-stamp"><span>MADE FOR</span><b>your<br />neighbourhood</b><span>AND THE PEOPLE IN IT</span></div></div><div className="neighbourhood-copy"><div className="eyebrow">LOCAL LOOKS GOOD ON YOU</div><h2>Every neighbourhood<br />has a <span>story.</span></h2><p>And the best way to find it is one small discovery at a time. Nearli brings the independent shops, brilliant makers and everyday favourites in your area into one easy place.</p><div className="value-points"><div><span className="value-icon"><Search size={17} /></span><span><b>Find what feels right</b><small>Search the places and services that make your day.</small></span></div><div><span className="value-icon"><Heart size={17} /></span><span><b>Back the businesses you love</b><small>Discover independent locals and help them thrive.</small></span></div><div><span className="value-icon"><MapPin size={17} /></span><span><b>Keep it close to home</b><small>Explore your street, your city, your way.</small></span></div></div></div></div></section>
+      <section className="section content-width featured-section"><div className="featured-heading"><div><div className="eyebrow">A GOOD PLACE TO START</div><h2>Little discoveries,<br /><span>close to home.</span></h2></div><div className="featured-note"><span className="featured-sun">✳</span><p>Fresh finds from<br />your corner of the world.</p></div></div><FeedSection compact /></section>
+      <PricingSection />
+      <section className="owner-cta-section"><div className="content-width owner-cta"><div className="cta-decoration">N.</div><div className="eyebrow">A BUSINESS WITH A STORY?</div><h2>Your next regular<br />might be <span>right nearby.</span></h2><p>Help more people discover what you do. Start with a simple introduction to your business, and we’ll take it from there.</p><div><Link to="/promote" className="button button-light">Introduce your business <ArrowRight size={16} /></Link><span className="cta-small">No online payment. Our team will be in touch.</span></div><div className="cta-orb orb-one" /><div className="cta-orb orb-two" /></div></section>
+    </>
+  )
+}
+
+function ExploreSearch({ initialSearch = '' }: { initialSearch?: string }) {
+  const [value, setValue] = useState(initialSearch)
+  const navigate = useNavigate()
+  const submit = (event: React.FormEvent) => { event.preventDefault(); navigate(`/explore${value ? `?q=${encodeURIComponent(value)}` : ''}`) }
+  return <form className="hero-search" onSubmit={submit}><span className="search-icon"><Search size={19} /></span><input value={value} onChange={(event) => setValue(event.target.value)} placeholder="What are you looking for?" aria-label="Search local businesses" /><span className="search-divider" /><button type="button" className="location-mini" onClick={() => navigate('/explore')}><MapPin size={16} /><span>Everywhere</span><ChevronDown size={14} /></button><button className="search-submit" aria-label="Search"><ArrowRight size={19} /></button></form>
+}
+
+function CategoryGrid() {
+  const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, enabled: isSupabaseConfigured })
+  const fallbacks = ['Restaurants', 'Fashion', 'Electronics', 'Grocery', 'Fitness', 'Beauty', 'Real estate', 'Healthcare']
+  const items = categories.length ? categories.slice(0, 8) : fallbacks.map((name) => ({ id: name, name, slug: name.toLowerCase().replaceAll(' ', '-'), icon: null }))
+  const colors = ['peach', 'blue', 'green', 'lavender', 'yellow', 'rose', 'sand', 'mint']
+  return <div className="category-grid">{items.map((category, index) => <Link className="category-tile" to={`/explore?category=${encodeURIComponent(category.slug)}`} key={category.id}><span className={`category-art ${colors[index % colors.length]}`}><span className="category-number">{categoryIcons[category.slug] ?? String(index + 1).padStart(2, '0')}</span><span className="category-shape">{category.name.slice(0, 1)}</span><ArrowUpRight size={16} className="category-arrow" /></span><span className="category-name">{category.name}<ArrowRight size={13} /></span></Link>)}</div>
+}
+
+function ExplorePage({ profile }: { profile: Profile | null }) {
+  const [params, setParams] = useSearchParams()
+  const [search, setSearch] = useState(params.get('q') ?? '')
+  const [debounced, setDebounced] = useState(search)
+  const [locationId, setLocationId] = useState('')
+  const [category, setCategory] = useState(params.get('category') ?? '')
+  const [page, setPage] = useState(0)
+  useEffect(() => { const timer = window.setTimeout(() => setDebounced(search), 350); return () => window.clearTimeout(timer) }, [search])
+  useEffect(() => { setParams((current) => { if (debounced) current.set('q', debounced); else current.delete('q'); if (category) current.set('category', category); else current.delete('category'); return current }, { replace: true }) }, [debounced, category, setParams])
+  const filters = useMemo<FeedFilters>(() => ({ search: debounced, category, locationId, page }), [debounced, category, locationId, page])
+  const { data: posts = [], isLoading, isError } = useQuery({ queryKey: ['posts', filters], queryFn: () => fetchPosts(filters), enabled: isSupabaseConfigured })
+  return <div className="explore-page content-width"><div className="page-kicker"><span>NEARLI / DISCOVER</span><span><MapPin size={14} /> Around you</span></div><div className="explore-title-row"><div><div className="eyebrow">THE GOOD STUFF, NEARBY</div><h1>Find something <span>local.</span></h1><p>Discover independent businesses and special finds around your neighbourhood.</p></div><div className="explore-count"><span>01</span><small>YOUR LOCAL<br />DISCOVERY GUIDE</small></div></div><div className="explore-controls"><label className="explore-input"><Search size={18} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0) }} placeholder="Search a business, service or something you need" /><kbd>↵</kbd></label><LocationPicker onChange={(id) => { setLocationId(id ?? ''); setPage(0) }} /><label className="category-select"><Filter size={16} /><select value={category} onChange={(event) => { setCategory(event.target.value); setPage(0) }}><option value="">All categories</option><CategoryOptions /></select><ChevronDown size={15} /></label></div><div className="explore-chips"><button className={!category ? 'active' : ''} onClick={() => setCategory('')}>Everything</button><CategoryChips onSelect={(value) => { setCategory(value); setPage(0) }} selected={category} /><span className="chips-end"><span className="open-dot" /> Live discoveries</span></div><FeedGrid posts={posts} loading={isLoading} error={isError} profile={profile} onNext={() => setPage((p) => p + 1)} page={page} /></div>
+}
+
+function CategoryOptions() {
+  const { data = [] } = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, enabled: isSupabaseConfigured })
+  return <>{data.map((category) => <option value={category.slug} key={category.id}>{category.name}</option>)}</>
+}
+
+function CategoryChips({ onSelect, selected }: { onSelect: (value: string) => void; selected: string }) {
+  const { data = [] } = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, enabled: isSupabaseConfigured })
+  return <>{data.slice(0, 5).map((category) => <button key={category.id} className={selected === category.slug ? 'active' : ''} onClick={() => onSelect(selected === category.slug ? '' : category.slug)}>{category.name}</button>)}</>
+}
+
+function LocationPicker({ onChange }: { onChange: (id: string | null) => void }) {
+  const [selected, setSelected] = useState<Record<string, string>>({})
+  const [level, setLevel] = useState(0)
+  const parents: (string | null)[] = [null, selected[0] || null, selected[1] || null, selected[2] || null, selected[3] || null]
+  const { data: locations = [] } = useQuery({ queryKey: ['locations', parents[level]], queryFn: () => fetchLocations(parents[level]), enabled: isSupabaseConfigured })
+  const levels = ['Country', 'State', 'District', 'City', 'Locality']
+  const choose = (id: string) => {
+    setSelected((value) => ({ ...Object.fromEntries(Object.entries(value).filter(([index]) => Number(index) < level)), [level]: id }))
+    const next = Math.min(level + 1, 4)
+    setLevel(next)
+    onChange(id)
+  }
+  return <div className="location-control"><MapPin size={17} /><select value="" onChange={(event) => choose(event.target.value)} aria-label={`Choose ${levels[level]}`}><option value="">{selected[level] ? levels[level] : level === 0 ? 'Choose a location' : levels[level]}</option>{locations.map((location: { id: string; name: string }) => <option key={location.id} value={location.id}>{location.name}</option>)}</select><ChevronDown size={15} /><button title="Reset location" onClick={() => { setSelected({}); setLevel(0); onChange(null) }}><X size={13} /></button></div>
+}
+
+function FeedSection({ compact = false }: { compact?: boolean }) {
+  const { data: posts = [], isLoading } = useQuery({ queryKey: ['posts', { page: 0 }], queryFn: () => fetchPosts({ page: 0 }), enabled: isSupabaseConfigured })
+  return <FeedGrid posts={compact ? posts.slice(0, 3) : posts} loading={isLoading} profile={null} page={0} />
+}
+
+function FeedGrid({ posts, loading, error, profile, onNext, page }: { posts: DiscoveryPost[]; loading: boolean; error?: boolean; profile: Profile | null; onNext?: () => void; page: number }) {
+  if (!isSupabaseConfigured) return <div className="empty-state"><div className="empty-icon"><MapPin size={22} /></div><h3>Your next local find is waiting.</h3><p>Connect Supabase to see live businesses, offers and discoveries in your area.</p></div>
+  if (loading) return <div className="post-grid">{[1, 2, 3].map((n) => <div className="post-skeleton" key={n}><div /><span /><span /></div>)}</div>
+  if (error) return <div className="empty-state"><div className="empty-icon"><CircleHelp size={22} /></div><h3>We couldn’t load discoveries.</h3><p>Check your connection or Supabase policies and try again.</p></div>
+  if (!posts.length) return <div className="empty-state"><div className="empty-icon"><Search size={22} /></div><h3>No local discoveries just yet.</h3><p>Try a different search or location. New promotions will show up here once published.</p></div>
+  return <><div className="post-grid">{posts.map((post, index) => <PostCard post={post} key={post.id} index={index} profile={profile} />)}</div>{posts.length === 24 && onNext && <div className="pagination"><button onClick={onNext}>Show more nearby <ArrowDownRight size={15} /></button><span>Page {page + 1}</span></div>}</>
+}
+
+function PostCard({ post, index, profile }: { post: DiscoveryPost; index: number; profile: Profile | null }) {
+  const [liked, setLiked] = useState(false)
+  const [likeCount, setLikeCount] = useState(post.like_count)
+  const [saved, setSaved] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  useEffect(() => { setLikeCount(post.like_count) }, [post.id, post.like_count])
+  const { data: likedIds = [] } = useQuery({ queryKey: ['likes'], queryFn: fetchMyLikes, enabled: Boolean(profile && isSupabaseConfigured) })
+  const { data: savedIds = [] } = useQuery({ queryKey: ['saved-posts'], queryFn: fetchMySavedPosts, enabled: Boolean(profile && isSupabaseConfigured) })
+  useEffect(() => { setLiked(likedIds.includes(post.id)) }, [likedIds, post.id])
+  useEffect(() => { setSaved(savedIds.includes(post.id)) }, [savedIds, post.id])
+  useEffect(() => { void recordAnalytics(post.id, 'impression').catch((error) => console.error(error)) }, [post.id])
+  const likeMutation = useMutation({
+    mutationFn: () => togglePostLike(post.id, liked),
+    onMutate: async () => { const previous = liked; const previousCount = likeCount; setLiked(!previous); setLikeCount((count) => count + (previous ? -1 : 1)); return { previous, previousCount } },
+    onError: (error, _variables, context) => { setLiked(context?.previous ?? false); setLikeCount(context?.previousCount ?? post.like_count); toast.error(profile ? error.message : 'Sign in to save a little love for this place.') },
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); toast.success(liked ? 'Like removed' : 'Added to your likes') },
+  })
+  const saveMutation = useMutation({
+    mutationFn: () => toggleSavedPost(post.id, saved),
+    onMutate: () => { const previous = saved; setSaved(!previous); return { previous } },
+    onError: (error, _variables, context) => { setSaved(context?.previous ?? false); toast.error(profile ? error.message : 'Sign in to save this post.') },
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['saved-posts'] }); toast.success(saved ? 'Removed from saved posts' : 'Saved for later') },
+  })
+  const url = `${window.location.origin}/post/${post.slug}`
+  const trackShare = async () => {
+    try { await recordAnalytics(post.id, 'share'); await queryClient.invalidateQueries({ queryKey: ['posts'] }) }
+    catch (error) { console.error('Share tracking failed:', error) }
+  }
+  const share = async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title: `${post.title} · ${post.business_name}`, text: post.description, url }); await trackShare() } catch (error) { if ((error as Error).name !== 'AbortError') toast.error('Could not share this post.') }
+    } else setShareOpen(true)
+  }
+  const openPost = () => { void recordAnalytics(post.id, 'view').catch((error) => console.error(error)); navigate(`/post/${post.slug}`) }
+  return <motion.article className="post-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * .045, duration: .28 }}><button className="post-image-button" onClick={openPost} aria-label={`View ${post.title}`}><img className="post-image" src={post.image_url} alt={post.title} loading="lazy" /><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan === 'elite' ? <BadgeCheck size={12} /> : post.subscription_plan === 'premium' ? <Sparkles size={12} /> : <span className="badge-dot" />}{post.subscription_plan}</span><span className="image-location"><MapPin size={12} />{post.location_name}</span></button><div className="post-body"><div className="post-business-row"><span className="business-monogram">{post.business_name?.slice(0, 1)}</span><span><b>{post.business_name}</b><small>{post.category_name} · {post.location_name}</small></span><span className="sponsored-label">Sponsored</span></div><button className="post-title-button" onClick={openPost}><h3>{post.title}</h3></button><p className="post-description">{post.description}</p><div className="post-stats"><span><Eye size={14} />{formatCount(post.view_count)}</span><span><Heart size={14} />{formatCount(likeCount)}</span><span><Share2 size={14} />{formatCount(post.share_count)}</span></div><div className="post-actions"><button className={`post-action ${liked ? 'liked' : ''}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} aria-label={liked ? 'Unlike post' : 'Like post'}><Heart size={17} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className={`post-action ${saved ? 'liked' : ''}`} onClick={() => { if (!profile) { toast('Sign in to save local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; saveMutation.mutate() }} aria-label={saved ? 'Remove saved post' : 'Save post'}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />{saved ? 'Saved' : 'Save'}</button><button className="post-action" onClick={() => navigator.share ? void share() : setShareOpen(true)}><Share2 size={16} />Share</button><button className="post-action post-view" onClick={openPost}>View <ArrowRight size={15} /></button></div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}</motion.article>
+}
+
+function ShareDialog({ post, onClose, onShared }: { post: DiscoveryPost; onClose: () => void; onShared: () => void }) {
+  const url = `${window.location.origin}/post/${post.slug}`
+  const message = `${post.title} — ${post.business_name}`
+  const encoded = encodeURIComponent(`${message} ${url}`)
+  const platforms = [
+    { name: 'WhatsApp', icon: MessageCircle, url: `https://wa.me/?text=${encoded}`, color: 'whatsapp' },
+    { name: 'Facebook', icon: Facebook, url: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`, color: 'facebook' },
+    { name: 'Telegram', icon: Navigation, url: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(message)}`, color: 'telegram' },
+    { name: 'X', icon: ExternalLink, url: `https://twitter.com/intent/tweet?text=${encodeURIComponent(message)}&url=${encodeURIComponent(url)}`, color: 'x' },
+  ]
+  const copy = async () => { try { await navigator.clipboard.writeText(url); onShared(); toast.success('Link copied to clipboard.'); onClose() } catch { toast.error('Could not copy the link. Copy it from the address bar instead.') } }
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><motion.div className="share-modal" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}><button className="modal-close" onClick={onClose}><X size={17} /></button><div className="eyebrow">PASS THE GOOD STUFF ON</div><h3>Share a local find.</h3><p>{post.title} · {post.business_name}</p><div className="share-options">{platforms.map(({ name, icon: Icon, url: target, color }) => <a className="share-option" href={target} target="_blank" rel="noreferrer" key={name} onClick={onShared}><span className={`share-icon ${color}`}><Icon size={18} /></span><span>{name}</span></a>)}</div><button className="copy-link-button" onClick={() => void copy()}><span>{url}</span><span>Copy link</span></button></motion.div></div>
+}
+
+function PostPage({ profile }: { profile: Profile | null }) {
+  const { slug = '' } = useParams()
+  const [liked, setLiked] = useState(false)
+  const [likeCount, setLikeCount] = useState(0)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const { data: post, isLoading } = useQuery({ queryKey: ['post', slug], queryFn: () => fetchPostBySlug(slug), enabled: isSupabaseConfigured })
+  const { data: likedIds = [] } = useQuery({ queryKey: ['likes'], queryFn: fetchMyLikes, enabled: Boolean(profile && isSupabaseConfigured) })
+  const likeMutation = useMutation({
+    mutationFn: () => togglePostLike(post!.id, liked),
+    onMutate: () => { setLiked(!liked); setLikeCount((count) => count + (liked ? -1 : 1)) },
+    onError: (error) => { setLiked(liked); setLikeCount(post?.like_count ?? 0); toast.error(error.message) },
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['post', slug] }) },
+  })
+  const reportMutation = useMutation({
+    mutationFn: ({ reason, description }: { reason: string; description: string }) => reportPost(post!.id, reason, description),
+    onSuccess: () => { toast.success('Thanks. Your report has been sent to our team.'); setReportOpen(false) },
+    onError: (error) => toast.error(error.message),
+  })
+  useEffect(() => {
+    if (!post) return
+    setLikeCount(post.like_count)
+    void recordAnalytics(post.id, 'view').catch((error) => console.error(error))
+    document.title = `${post.title} | ${post.business_name} — Nearli`
+    setMeta('description', post.description)
+    setMeta('og:title', `${post.title} | ${post.business_name}`, 'property')
+    setMeta('og:description', post.description, 'property')
+    setMeta('og:image', post.image_url, 'property')
+    setMeta('og:url', window.location.href, 'property')
+    setCanonical(window.location.href)
+    return () => { document.title = 'Nearli — discover your neighbourhood'; setCanonical(`${window.location.origin}/`) }
+  }, [post])
+  useEffect(() => {
+    if (post) setLiked(likedIds.includes(post.id))
+  }, [post?.id, likedIds])
+  if (isLoading) return <div className="page-loading"><LoaderCircle className="spin" /> Finding this local spot…</div>
+  if (!isSupabaseConfigured) return <div className="page-loading">Connect Supabase to open live promotions.</div>
+  if (!post) return <NotFound />
+  const trackShare = async () => {
+    try { await recordAnalytics(post.id, 'share'); await queryClient.invalidateQueries({ queryKey: ['post', slug] }) }
+    catch (error) { console.error('Share tracking failed:', error) }
+  }
+  const share = async () => {
+    const url = window.location.href
+    if (navigator.share) {
+      try { await navigator.share({ title: `${post.title} · ${post.business_name}`, text: post.description, url }); await trackShare() }
+      catch (error) { if ((error as Error).name !== 'AbortError') toast.error('Could not share this post.') }
+    } else setShareOpen(true)
+  }
+  return <div className="post-detail content-width"><Link to="/explore" className="back-link"><ChevronLeft size={16} /> Back to discoveries</Link><div className="detail-grid"><img className="detail-image" src={post.image_url} alt={post.title} /><div className="detail-copy"><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan} · Sponsored</span><div className="eyebrow">{post.category_name} / {post.location_name}</div><h1>{post.title}</h1><p className="detail-description">{post.description}</p><div className="detail-business"><span className="business-monogram large">{post.business_name.slice(0, 1)}</span><span><b>{post.business_name}</b><small><MapPin size={13} />{post.location_name}</small></span></div><div className="detail-metrics"><span><Heart size={16} />{formatCount(likeCount)} likes</span><span><Eye size={16} />{formatCount(post.view_count)} views</span><span><Share2 size={16} />{formatCount(post.share_count)} shares</span></div><div className="detail-buttons"><button className={`button ${liked ? 'button-liked' : 'button-outline'}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} disabled={likeMutation.isPending}><Heart size={15} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className="button button-outline" onClick={() => void share()}><Share2 size={15} />Share</button><button className="button button-outline" onClick={() => { if (!profile) { toast('Sign in to report a post.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; setReportOpen(true) }}>Report</button>{post.website_url && <a className="button button-dark" href={post.website_url} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'website_click')}>Visit website <ExternalLink size={15} /></a>}{post.business_phone && <a className="button button-outline" href={`tel:${post.business_phone}`} onClick={() => void recordAnalytics(post.id, 'phone_click')}>Call business</a>}{post.whatsapp_number && <a className="button button-outline" href={`https://wa.me/${post.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'whatsapp_click')}>WhatsApp</a>}<Link className="button button-outline" to={`/explore?category=${post.category_slug}`}>More like this</Link></div>{!profile && <div className="sign-in-nudge"><LockKeyhole size={15} /> Sign in to like and save local businesses. <Link to="/login">Sign in</Link></div>}</div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}{reportOpen && <ReportDialog onClose={() => setReportOpen(false)} onSubmit={(values) => reportMutation.mutate(values)} submitting={reportMutation.isPending} />}</div>
+}
+
+function setMeta(key: string, value: string, attribute = 'name') {
+  let element = document.querySelector(`meta[${attribute}="${key}"]`)
+  if (!element) { element = document.createElement('meta'); element.setAttribute(attribute, key); document.head.appendChild(element) }
+  element.setAttribute('content', value)
+}
+
+function setCanonical(url: string) {
+  let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+  if (!link) { link = document.createElement('link'); link.rel = 'canonical'; document.head.appendChild(link) }
+  link.href = url
+}
+
+function AuthPage({ onAuthenticated }: { onAuthenticated: () => Promise<void> }) {
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [role, setRole] = useState<'customer' | 'business_owner'>('business_owner')
+  const [loading, setLoading] = useState(false)
+  const navigate = useNavigate()
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase) { toast.error('Add Supabase credentials to .env before signing in.'); return }
+    const form = new FormData(event.currentTarget)
+    const email = String(form.get('email') ?? '').trim()
+    const password = String(form.get('password') ?? '')
+    setLoading(true)
+    try {
+      if (mode === 'register') {
+        const fullName = String(form.get('name') ?? '').trim()
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, role } } })
+        if (error) throw error
+        if (!data.session) { toast.success('Check your email to confirm your account, then sign in.'); setMode('login'); return }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password })
+        if (error) throw error
+      }
+      await onAuthenticated()
+      toast.success(mode === 'register' ? 'Your account is ready.' : 'Welcome back.')
+      navigate(role === 'customer' ? '/explore' : '/dashboard')
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Authentication failed.') }
+    finally { setLoading(false) }
+  }
+  return <div className="auth-page content-width"><div className="auth-decoration"><div className="auth-decoration-circle" /><span>GOOD THINGS<br />HAPPEN NEARBY</span><div className="auth-decoration-pin"><Navigation size={22} fill="currentColor" /></div></div><div className="auth-card"><div className="eyebrow">{mode === 'login' ? 'WELCOME BACK' : 'A GOOD PLACE TO BEGIN'}</div><h1>{mode === 'login' ? 'Come on in.' : 'Find your people.'}</h1><p>{mode === 'login' ? 'Your neighbourhood has something new.' : 'Create your Nearli account to get started.'}</p>{mode === 'register' && <div className="role-choice"><button className={role === 'business_owner' ? 'selected' : ''} onClick={() => setRole('business_owner')} type="button"><Store size={16} /> Business owner</button><button className={role === 'customer' ? 'selected' : ''} onClick={() => setRole('customer')} type="button"><Users size={16} /> Customer</button></div>}<form onSubmit={submit} className="auth-form">{mode === 'register' && <label>Your name<input name="name" required placeholder="What should we call you?" autoComplete="name" /></label>}<label>Email address<input name="email" required type="email" placeholder="you@example.com" autoComplete="email" /></label><label>Password<input name="password" required type="password" minLength={8} placeholder="At least 8 characters" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label><button className="button button-dark auth-submit" disabled={loading}>{loading ? <LoaderCircle className="spin" size={17} /> : mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16} /></button></form><div className="auth-switch">{mode === 'login' ? 'New to Nearli?' : 'Already have an account?'} <button onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></div><div className="auth-safety"><ShieldCheck size={15} /> Your account role is assigned securely when you sign up. Admin access can only be granted by an existing administrator.</div></div></div>
+}
+
+const requestSchema = z.object({
+  ownerName: z.string().min(2, 'Enter your name.'),
+  ownerPhone: z.string().min(7, 'Enter a contact number.').max(20),
+  businessName: z.string().min(2, 'Enter a business name.'),
+  categoryId: z.string().min(1, 'Choose a category.'),
+  locationId: z.string().min(1, 'Choose a locality.'),
+  address: z.string().min(5, 'Enter a business address.'),
+  websiteUrl: z.string().url('Enter a valid website URL.').or(z.literal('')).default(''),
+  whatsappNumber: z.string().default(''),
+  title: z.string().min(3, 'Add a title for your promotion.').max(100),
+  description: z.string().min(10, 'Tell customers a little more.').max(1000),
+  plan: z.enum(['normal', 'premium', 'elite']),
+  image: z.custom<File>((value) => value instanceof File && value.size > 0, 'Choose an image.').refine((file) => file.size <= 8 * 1024 * 1024, 'Image must be 8 MB or smaller.').refine((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type), 'Use a JPG, PNG or WebP image.'),
+})
+type RequestValues = z.output<typeof requestSchema>
+
+function RequestPage({ profile }: { profile: Profile | null }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, enabled: isSupabaseConfigured })
+  const methods = useForm<z.input<typeof requestSchema>, unknown, RequestValues>({
+    resolver: zodResolver(requestSchema),
+    defaultValues: { ownerName: profile?.full_name ?? '', ownerPhone: profile?.phone ?? '', plan: 'normal' },
+  })
+  const mutation = useMutation({
+    mutationFn: submitMarketingRequest,
+    onSuccess: () => { toast.success('Request sent. Our team will be in touch.'); void queryClient.invalidateQueries({ queryKey: ['owner-requests'] }); navigate('/dashboard') },
+    onError: (error) => toast.error(error instanceof Error ? error.message : 'Your request could not be submitted.'),
+  })
+  if (!profile) return <div className="request-gate content-width"><div className="request-gate-card"><span className="eyebrow">ONE SMALL STEP</span><h1>Introduce your business.</h1><p>Sign in or create a business owner account to tell us about your business and promotion.</p><Link className="button button-dark" to="/login">Sign in to get started <ArrowRight size={16} /></Link></div></div>
+  if (profile.role !== 'business_owner' && profile.role !== 'admin') return <div className="request-gate content-width"><div className="request-gate-card"><span className="eyebrow">BUSINESS OWNERS</span><h1>This space is for local businesses.</h1><p>Your account is registered as a customer. Sign up with a separate business owner account to request a promotion.</p><Link className="button button-dark" to="/login">Switch account <ArrowRight size={16} /></Link></div></div>
+  const { register, handleSubmit, watch, formState: { errors } } = methods
+  const chosenPlan = watch('plan')
+  const selectedFile = watch('image')
+  return <div className="request-page content-width"><div className="request-heading"><div className="eyebrow">GROWING TOGETHER, LOCALLY</div><h1>Let’s introduce your <span>business.</span></h1><p>Tell us what makes your place special. Our team will be in touch to talk through the next steps.</p></div><div className="request-layout"><form className="request-form" onSubmit={handleSubmit((values) => mutation.mutate(values))}><div className="form-section"><span className="form-step">01</span><div className="form-section-copy"><h2>A little about you.</h2><p>So we know who to get in touch with.</p></div><div className="form-fields two-col"><FormInput label="Your name" error={errors.ownerName?.message}><input {...register('ownerName')} placeholder="Full name" /></FormInput><FormInput label="Phone number" error={errors.ownerPhone?.message}><input {...register('ownerPhone')} type="tel" placeholder="+91 98765 43210" /></FormInput></div></div><div className="form-section"><span className="form-step">02</span><div className="form-section-copy"><h2>Your local business.</h2><p>Help nearby customers find their way to you.</p></div><div className="form-fields two-col"><FormInput label="Business name" error={errors.businessName?.message}><input {...register('businessName')} placeholder="The name people know you by" /></FormInput><FormInput label="Category" error={errors.categoryId?.message}><select {...register('categoryId')}><option value="">Choose a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></FormInput><FormInput label="Locality" error={errors.locationId?.message}><RequestLocationSelect register={register} /></FormInput><FormInput label="Full address" error={errors.address?.message}><input {...register('address')} placeholder="Street, area, city" /></FormInput></div></div><div className="form-section"><span className="form-step">03</span><div className="form-section-copy"><h2>What would you like to share?</h2><p>A promotion, a new product, or what makes your place worth a visit.</p></div><div className="form-fields"><FormInput label="Promotion title" error={errors.title?.message}><input {...register('title')} placeholder="Make it warm, clear and inviting" /></FormInput><FormInput label="A short introduction" error={errors.description?.message}><textarea {...register('description')} rows={4} placeholder="What should a customer know before they stop by?" /></FormInput><FormInput label="Marketing image" hint="JPG, PNG or WebP · up to 8 MB" error={errors.image?.message}><label className="upload-field"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => methods.setValue('image', event.target.files?.[0] as File, { shouldValidate: true })} /><span className="upload-placeholder"><Plus size={18} />{selectedFile instanceof File ? selectedFile.name : 'Choose a promotional image'}</span></label></FormInput></div></div><div className="form-section plan-form-section"><span className="form-step">04</span><div className="form-section-copy"><h2>Choose how you’d like to show up.</h2><p>Pick a starting plan. Our team will confirm the details with you personally.</p></div><div className="plan-options">{plans.map((plan) => <label key={plan.id} className={`plan-option ${plan.className} ${chosenPlan === plan.id ? 'chosen' : ''}`}><input type="radio" value={plan.id} {...register('plan')} /><span className="plan-option-top"><span><plan.icon size={16} /> {plan.name}</span><span>₹{plan.price}<small> / mo</small></span></span><span className="plan-option-copy">{plan.detail}</span></label>)}</div><p className="manual-payment-note"><WalletCards size={16} /> No online payment. Our team will contact you about payment and confirm it manually before your promotion is published.</p></div><button className="button button-dark request-submit" disabled={mutation.isPending}>{mutation.isPending ? <LoaderCircle size={17} className="spin" /> : 'Send my introduction'}<ArrowRight size={16} /></button></form><aside className="request-aside"><div className="aside-note"><span className="aside-icon"><MessageCircle size={18} /></span><h3>People, not payment screens.</h3><p>After you send your request, a real member of our team will be in touch to discuss your promotion and arrange payment offline.</p></div><div className="aside-steps"><div className="eyebrow">WHAT HAPPENS NEXT</div>{['Your introduction reaches our team', 'We’ll call or email to learn more', 'Payment is arranged directly', 'Your promotion goes live after approval'].map((step, index) => <div className="aside-step" key={step}><span>{index + 1}</span><p>{step}</p></div>)}</div><div className="aside-footer"><ShieldCheck size={15} /> You stay in control of your business account.</div></aside></div></div>
+}
+
+function RequestLocationSelect({ register }: { register: UseFormRegister<z.input<typeof requestSchema>> }) {
+  const [country, setCountry] = useState('')
+  const [state, setState] = useState('')
+  const [district, setDistrict] = useState('')
+  const [city, setCity] = useState('')
+  const [locality, setLocality] = useState('')
+  const levels = [country, state, district, city]
+  const { data: locals = [] } = useQuery({ queryKey: ['locations', city], queryFn: () => fetchLocations(city), enabled: isSupabaseConfigured && Boolean(city) })
+  const localRegistration = register('locationId')
+  return <div className="location-field"><div className="location-levels">{[country, state, district, city].map((parent, level) => <LocationLevel key={level} level={level} parentId={parent || null} value={levels[level]} onSelect={(id) => { const setters = [setCountry, setState, setDistrict, setCity]; setters[level](id); setters.slice(level + 1).forEach((setter) => setter('')); setLocality('') }} />)}</div><select {...localRegistration} value={locality} onChange={(event) => { setLocality(event.target.value); localRegistration.onChange(event) }}><option value="">Select area / locality</option>{locals.map((location: { id: string; name: string }) => <option key={location.id} value={location.id}>{location.name}</option>)}</select></div>
+}
+
+function LocationLevel({ level, parentId, value, onSelect }: { level: number; parentId: string | null; value: string; onSelect: (id: string) => void }) {
+  const titles = ['Country', 'State', 'District', 'City']
+  const { data = [] } = useQuery({ queryKey: ['locations', parentId, level], queryFn: () => fetchLocations(parentId), enabled: isSupabaseConfigured && (level === 0 || Boolean(parentId)) })
+  return <select value={value} onChange={(event) => onSelect(event.target.value)}><option value="">{titles[level]}</option>{data.map((item: { id: string; name: string }) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+}
+
+function FormInput({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
+  return <label className={`form-control ${error ? 'has-error' : ''}`}><span>{label}{hint && <small>{hint}</small>}</span>{children}{error && <small className="field-error">{error}</small>}</label>
+}
+
+function OwnerDashboard({ profile, loading }: { profile: Profile | null; loading: boolean }) {
+  const [days, setDays] = useState(30)
+  const { data: requests = [], isLoading } = useQuery({ queryKey: ['owner-requests'], queryFn: fetchOwnerRequests, enabled: profile?.role === 'business_owner' })
+  const endDate = new Date()
+  const startDate = new Date()
+  startDate.setDate(endDate.getDate() - days + 1)
+  const dateFrom = startDate.toISOString().slice(0, 10)
+  const dateTo = endDate.toISOString().slice(0, 10)
+  const { data: analytics = [] } = useQuery({
+    queryKey: ['owner-analytics', dateFrom, dateTo],
+    queryFn: () => fetchOwnerAnalytics(dateFrom, dateTo),
+    enabled: profile?.role === 'business_owner',
+  })
+  if (loading) return <div className="page-loading"><LoaderCircle size={18} className="spin" /> Loading your account…</div>
+  if (!profile) return <Navigate to="/login" replace />
+  if (profile.role !== 'business_owner') return <Navigate to={profile.role === 'admin' ? '/admin' : '/explore'} replace />
+  const published = requests.filter((request: { status: string }) => request.status === 'published').length
+  const pending = requests.filter((request: { status: string }) => !['published', 'rejected', 'cancelled'].includes(request.status)).length
+  return <div className="dashboard-page content-width">
+    <div className="dashboard-welcome"><div><div className="eyebrow">YOUR LOCAL BUSINESS SPACE</div><h1>Good to see you, <span>{profile.full_name.split(' ')[0]}.</span></h1><p>Here’s how your Nearli introductions are coming along.</p></div><Link className="button button-dark" to="/promote"><Plus size={17} /> New promotion</Link></div>
+    <div className="dashboard-stats"><StatCard icon={TicketPercent} value={requests.length} label="Introductions" /><StatCard icon={Eye} value={published} label="Published" /><StatCard icon={TrendingUp} value={pending} label="In progress" /><StatCard icon={WalletCards} value="Manual" label="Payment method" /></div>
+    <Suspense fallback={<div className="analytics-panel analytics-loading">Loading your analytics…</div>}><OwnerAnalyticsChart data={analytics} days={days} onDaysChange={setDays} /></Suspense>
+    <section className="dashboard-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR PROMOTIONS</div><h2>Every introduction, in one place.</h2></div><span className="panel-count">{requests.length} total</span></div>{isLoading ? <div className="dashboard-loading">Loading your requests…</div> : !requests.length ? <div className="empty-state dashboard-empty"><div className="empty-icon"><Building2 size={21} /></div><h3>Your first introduction starts here.</h3><p>Share what makes your business special with the people who live nearby.</p><Link to="/promote" className="text-link">Introduce your business <ArrowRight size={15} /></Link></div> : <div className="request-list">{requests.map((request: any) => <div className="request-row" key={request.id}><div className="request-row-icon"><Store size={17} /></div><div className="request-row-title"><b>{request.business_profiles?.business_name ?? request.marketing_title}</b><small>{request.marketing_title} · {new Date(request.submitted_at).toLocaleDateString()}</small></div><span className={`status-pill status-${request.status}`}>{request.status.replaceAll('_', ' ')}</span><span className={`plan-badge ${request.requested_plan}`}>{request.requested_plan}</span>{request.rejection_reason && <span className="reason-text">{request.rejection_reason}</span>}</div>)}</div>}</section>
+    <div className="dashboard-bottom-note"><ShieldCheck size={16} /> Payment and publication are managed securely by Nearli administrators. You can’t publish or change your approved promotions directly.</div>
+  </div>
+}
+
+function StatCard({ icon: Icon, value, label }: { icon: typeof Eye; value: string | number; label: string }) {
+  return <div className="stat-card"><span className="stat-icon"><Icon size={17} /></span><strong>{value}</strong><span>{label}</span></div>
+}
+
+function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | null; loading: boolean; queryClient: ReturnType<typeof useQueryClient> }) {
+  const [paymentRequest, setPaymentRequest] = useState<string | null>(null)
+  const { data: requests = [], isLoading } = useQuery({ queryKey: ['admin-requests'], queryFn: fetchAdminRequests, enabled: profile?.role === 'admin' })
+  const { data: stats } = useQuery({ queryKey: ['admin-stats'], queryFn: fetchAdminStats, enabled: profile?.role === 'admin' })
+  const review = useMutation({ mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' }) => reviewRequest(id, action), onSuccess: () => { toast.success('Request review saved.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }) }, onError: (error) => toast.error(error.message) })
+  const publish = useMutation({ mutationFn: publishRequest, onSuccess: () => { toast.success('Promotion published.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-stats'] }) }, onError: (error) => toast.error(error.message) })
+  if (loading) return <div className="page-loading"><LoaderCircle size={18} className="spin" /> Verifying administrator access…</div>
+  if (!profile) return <Navigate to="/login" replace />
+  if (profile.role !== 'admin') return <div className="access-denied content-width"><ShieldCheck size={26} /><h1>Administrator access only.</h1><p>This area is protected by Supabase row-level security as well as account checks.</p><Link to="/" className="text-link">Back to Nearli <ArrowRight size={15} /></Link></div>
+  const pending = requests.filter((request: any) => ['submitted', 'under_review', 'contacted', 'payment_pending'].includes(request.status)).length
+  return (
+    <div className="dashboard-page content-width admin-page">
+      <div className="dashboard-welcome"><div><div className="eyebrow"><ShieldCheck size={14} /> ADMINISTRATION / OVERVIEW</div><h1>Platform <span>desk.</span></h1><p>Review new introductions and manage manual promotion payments.</p></div></div>
+      <div className="dashboard-stats">
+        <StatCard icon={Users} value={stats?.registered_users ?? '—'} label="Registered users" />
+        <StatCard icon={Building2} value={stats?.businesses ?? '—'} label="Local businesses" />
+        <StatCard icon={TicketPercent} value={stats?.requests ?? requests.length} label="Promotion requests" />
+        <StatCard icon={WalletCards} value={stats?.pending_payments ?? pending} label="Awaiting payment" />
+      </div>
+      <section className="dashboard-panel">
+        <div className="panel-heading"><div><div className="eyebrow">REQUEST MANAGEMENT</div><h2>Introductions from local businesses.</h2></div><span className="panel-count">{requests.length} requests</span></div>
+        {!isSupabaseConfigured ? <div className="empty-state"><p>Connect Supabase to load platform requests.</p></div>
+          : isLoading ? <div className="dashboard-loading">Loading requests…</div>
+            : !requests.length ? <div className="empty-state dashboard-empty"><div className="empty-icon"><Check size={21} /></div><h3>All caught up.</h3><p>New business introductions will appear here when submitted.</p></div>
+              : <div className="admin-request-list">{requests.map((request: any) => (
+                <article className="admin-request-card" key={request.id}>
+                  <div className="admin-request-top"><div className="request-row-icon"><Store size={17} /></div><div className="request-row-title"><b>{request.business_profiles?.business_name ?? 'Business'}</b><small>{request.marketing_title} · {new Date(request.submitted_at).toLocaleDateString()}</small></div><span className={`status-pill status-${request.status}`}>{request.status.replaceAll('_', ' ')}</span><span className={`plan-badge ${request.requested_plan}`}>{request.requested_plan}</span></div>
+                  <div className="admin-request-content">{request.image_url && <SecureMarketingImage imageUrl={request.image_url} />}<div><p>{request.description}</p><small>{request.business_profiles?.profiles?.full_name ?? 'Owner'} · {request.business_profiles?.profiles?.email ?? ''} · {request.business_profiles?.phone ?? ''}</small>{request.business_profiles?.categories?.name && <small>{request.business_profiles.categories.name}</small>}</div></div>
+                  <div className="admin-actions">
+                    <button className="button button-outline" onClick={() => setPaymentRequest(paymentRequest === request.id ? null : request.id)}><WalletCards size={15} /> Payment management</button>
+                    <button className="button button-outline" onClick={() => review.mutate({ id: request.id, action: 'reject' })} disabled={review.isPending}>Request changes / reject</button>
+                    <button className="button button-outline" onClick={() => publish.mutate(request.id)} disabled={publish.isPending || request.status !== 'approved'}><ArrowUpRight size={15} /> Publish</button>
+                    <button className="button button-dark" onClick={() => review.mutate({ id: request.id, action: 'approve' })} disabled={review.isPending}><Check size={15} /> Approve request</button>
+                  </div>
+                  {paymentRequest === request.id && <ManualPaymentForm request={request} onClose={() => setPaymentRequest(null)} queryClient={queryClient} />}
+                </article>
+              ))}</div>}
+      </section>
+      <div className="dashboard-bottom-note"><ShieldCheck size={16} /> Payment confirmation, subscription activation and publication are enforced by database functions and admin-only policies.</div>
+    </div>
+  )
+}
+
+function SecureMarketingImage({ imageUrl }: { imageUrl: string }) {
+  const { data: previewUrl, isLoading, isError } = useQuery({
+    queryKey: ['marketing-image-preview', imageUrl],
+    queryFn: () => createMarketingImagePreview(imageUrl),
+  })
+  if (isLoading) return <div className="private-image-loading">Loading image…</div>
+  if (isError || !previewUrl) return <div className="private-image-loading">Image preview unavailable</div>
+  return <img src={previewUrl} alt="Submitted promotion" loading="lazy" />
+}
+
+function ManualPaymentForm({ request, onClose, queryClient }: { request: any; onClose: () => void; queryClient: ReturnType<typeof useQueryClient> }) {
+  const [plan, setPlan] = useState(request.requested_plan)
+  const [method, setMethod] = useState<'upi' | 'cash' | 'bank_transfer' | 'other'>('upi')
+  const [amount, setAmount] = useState<number>(plans.find((item) => item.id === plan)?.price ?? 250)
+  const [reference, setReference] = useState('')
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10))
+  const [complimentary, setComplimentary] = useState(false)
+  const [reason, setReason] = useState('')
+  const mutation = useMutation({
+    mutationFn: () => confirmManualPayment({ requestId: request.id, amount, method, reference, plan, startDate, expiryDate: datePlusDays(startDate, 30), complimentary, reason }),
+    onSuccess: () => { toast.success('Manual payment recorded.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); onClose() },
+    onError: (error) => toast.error(error instanceof Error ? error.message : 'Payment could not be recorded.'),
+  })
+  return <div className="payment-form"><div className="payment-form-heading"><div><div className="eyebrow">MANUAL PAYMENT</div><h3>Confirm receipt & subscription.</h3></div><button className="icon-button" onClick={onClose}><X size={16} /></button></div><div className="payment-fields"><label>Plan<select value={plan} onChange={(event) => { const value = event.target.value as typeof plan; setPlan(value); setAmount(plans.find((item) => item.id === value)?.price ?? 250) }}><option value="normal">Normal — ₹250 / month</option><option value="premium">Premium — ₹300 / month</option><option value="elite">Elite — ₹450 / month</option></select></label><label>Received amount (₹)<input type="number" min="0" value={amount} onChange={(event) => setAmount(Number(event.target.value))} disabled={complimentary} /></label><label>Payment method<select value={method} onChange={(event) => setMethod(event.target.value as typeof method)}><option value="upi">UPI</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label><label>Receipt / transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Optional reference" /></label><label>Subscription starts<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label></div><label className="complimentary-check"><input type="checkbox" checked={complimentary} onChange={(event) => setComplimentary(event.target.checked)} /> Mark as a complimentary promotion</label>{complimentary && <label className="complimentary-reason">Audit reason<input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Required: reason for complimentary promotion" /></label>}<p className="amount-validation">Must match the selected plan price (₹{plans.find((item) => item.id === plan)?.price}) unless explicitly marked complimentary.</p><div className="payment-form-footer"><button className="button button-outline" onClick={onClose}>Cancel</button><button className="button button-dark" onClick={() => mutation.mutate()} disabled={mutation.isPending || (complimentary && !reason.trim()) || (!complimentary && amount !== plans.find((item) => item.id === plan)?.price)}>{mutation.isPending ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />} Confirm and activate</button></div></div>
+}
+
+function PricingSection() {
+  return <section className="pricing-section content-width" id="pricing"><div className="pricing-heading"><div className="eyebrow">SIMPLE, HUMAN, LOCAL</div><h2>Good things grow<br />with <span>a little help.</span></h2><p>Choose the kind of local reach that feels right for your business.</p><span className="pricing-hand">A good place to begin <ArrowDownRight size={15} /></span></div><div className="pricing-cards">{plans.map((plan, index) => <article className={`pricing-card ${plan.className}`} key={plan.id} style={{ marginTop: index === 1 ? 0 : 26 }}><div className="pricing-card-top"><span className="pricing-icon"><plan.icon size={18} /></span><span className="pricing-plan-label">{plan.name.toUpperCase()}</span></div><h3>₹{plan.price}<small> / month</small></h3><p>{plan.detail}</p><div className="pricing-rule" /><ul>{(plan.id === 'normal' ? ['Your own business profile', 'Reach people in your area', 'Website & contact details'] : plan.id === 'premium' ? ['Everything in Normal', 'Priority within your target area', 'Premium discovery badge'] : ['Everything in Premium', 'Discovery across all locations', 'Priority in general search']).map((item) => <li key={item}><Check size={14} />{item}</li>)}</ul><Link to="/promote" className={`button ${plan.id === 'elite' ? 'button-dark' : 'button-outline'}`}>Request promotion <ArrowRight size={15} /></Link><small className="manual-plan-note">Payment arranged directly with our team</small></article>)}</div></section>
+}
+
+function Footer() {
+  return <footer className="site-footer"><div className="content-width footer-main"><Link className="brand footer-brand" to="/"><span className="brand-mark"><Navigation size={17} fill="currentColor" /></span>nearli<span className="brand-dot">.</span></Link><p>A little closer to the places<br />and people around you.</p><div className="footer-links"><Link to="/explore">Discover</Link><Link to="/promote">For businesses</Link><Link to="/#pricing">Plans</Link><Link to="/login">Your account</Link></div><span className="footer-coordinate">12°55' N&nbsp; 79°08' E</span></div><div className="content-width footer-bottom"><span>© {new Date().getFullYear()} Nearli. Made for local.</span><span>Rooted nearby. Open to everywhere.</span></div></footer>
+}
+
+function NotFound() {
+  return <div className="not-found content-width"><span className="eyebrow">A SMALL DETOUR</span><h1>This place doesn’t seem to be here.</h1><p>That link may have moved. Let’s find something nearby instead.</p><Link className="button button-dark" to="/explore">Explore local places <ArrowRight size={15} /></Link></div>
+}
+
+function datePlusDays(start: string, days: number) {
+  const result = new Date(`${start}T00:00:00`)
+  result.setDate(result.getDate() + days)
+  return result.toISOString().slice(0, 10)
+}
+
+function formatCount(value: number) {
+  return new Intl.NumberFormat(undefined, { notation: value > 999 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(value ?? 0)
+}
+
+export default App

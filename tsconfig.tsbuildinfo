@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/owneranalyticschart.tsx","./src/lib/api.ts","./src/lib/supabase.ts","./api/post-image.ts","./api/post-preview.ts","./vite.config.ts"],"version":"5.9.3"}
