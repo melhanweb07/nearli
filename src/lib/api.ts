@@ -23,6 +23,44 @@ export async function fetchLocations(parentId?: string | null) {
   return data ?? []
 }
 
+export type LocationKind = 'country' | 'state' | 'district' | 'city' | 'locality'
+
+export interface AdminLocation {
+  id: string
+  name: string
+  location_type: LocationKind
+  parent_id: string | null
+  country_code: string | null
+  is_active: boolean
+}
+
+export async function fetchAdminLocations(): Promise<AdminLocation[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase
+    .from('locations')
+    .select('id,name,location_type,parent_id,country_code,is_active')
+    .order('location_type')
+    .order('name')
+  if (error) throw error
+  return data ?? []
+}
+
+export async function createAdminLocation(input: {
+  name: string
+  locationType: LocationKind
+  parentId: string | null
+  countryCode: string | null
+}) {
+  if (!supabase) throw new Error('Connect Supabase to manage locations.')
+  const { error } = await supabase.from('locations').insert({
+    name: input.name.trim(),
+    location_type: input.locationType,
+    parent_id: input.parentId,
+    country_code: input.locationType === 'country' ? input.countryCode?.trim().toUpperCase() || null : null,
+  })
+  if (error) throw error
+}
+
 export async function fetchPosts(filters: FeedFilters = {}): Promise<DiscoveryPost[]> {
   if (!supabase) return []
   const { data, error } = await supabase.rpc('discover_posts', {

@@ -60,7 +60,7 @@ No service-role key, payment provider key, or payment gateway is used. Do not ex
 
    The migration is `supabase/migrations/202612120001_initial_platform.sql`. It seeds only platform-managed plans and categories; it does not invent businesses, posts or location records.
 4. Configure Auth email confirmation and the local/deployed redirect URLs in Supabase Auth settings.
-5. Populate the location hierarchy with verified records in parent order: country → state → district → city → locality. Location IDs—not typed location names—are used for discovery and matching. Do not accept unverified bulk location data as production data.
+5. After assigning the first administrator, sign in and open `/admin`. Use **Location Management** to add verified locations in parent order: country → state → district → city → locality. Location IDs—not typed location names—are used for discovery and matching. The existing migration already provides the admin-only location policy and audit trigger; no location seed migration is required.
 6. Create the first admin only after the person has registered and verified the intended Auth email. In the Supabase SQL editor, review the matching account and run this as the trusted project owner:
 
    ```sql
@@ -113,9 +113,9 @@ The Vercel metadata endpoint uses only the Supabase anon key and public read RPC
 
 ## Current scope
 
-Implemented: responsive discovery/home and pricing pages; dynamic category/location/search feed; customer/business-owner signup and login; validated image-backed promotion requests; owner request dashboard and grouped event analytics; admin request review, manual payment confirmation, complimentary activation and gated publication; public post detail pages; unique likes; impression/view/share/contact event recording; notifications with Realtime refresh; database-backed ranking/RLS; storage policies; Vercel social metadata.
+Implemented: responsive discovery/home and pricing pages; dynamic category/location/search feed; customer/business-owner signup and login; validated image-backed promotion requests; owner request dashboard and grouped event analytics; admin location creation in hierarchy order, request review, manual payment confirmation, complimentary activation and gated publication; public post detail pages; unique likes; impression/view/share/contact event recording; notifications with Realtime refresh; database-backed ranking/RLS; storage policies; Vercel social metadata.
 
-Still required before calling this production-complete: a real verified hierarchical location dataset and an admin UI to manage it; business profile correction approval UI; report review/removal/suspension UI; renewal and complete subscription/payment history screens; admin and owner analytics coverage for all requested metrics/date ranges; location-aware map/geolocation UI; request edit/resubmission and draft saving; additional abuse controls and a full independent RLS/security test suite. Social-sharing cards use crawler-specific server rendering on Vercel and should be validated after deployment.
+Still required before calling this production-complete: populate and maintain a verified hierarchical location dataset through the admin UI; business profile correction approval UI; report review/removal/suspension UI; renewal and complete subscription/payment history screens; admin and owner analytics coverage for all requested metrics/date ranges; location-aware map/geolocation UI; request edit/resubmission and draft saving; additional abuse controls and a full independent RLS/security test suite. Social-sharing cards use crawler-specific server rendering on Vercel and should be validated after deployment.
 
 ## No comments / no online checkout
 

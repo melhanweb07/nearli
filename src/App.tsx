@@ -14,10 +14,10 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  confirmManualPayment, createMarketingImagePreview, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations,
+  confirmManualPayment, createAdminLocation, createMarketingImagePreview, fetchAdminLocations, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations,
   fetchMyLikes, fetchMySavedPosts, fetchNotifications, fetchOwnerAnalytics, fetchOwnerRequests, fetchPostBySlug,
   fetchPosts, fetchProfile, markNotificationRead, publishRequest, recordAnalytics, reportPost,
-  reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, type FeedFilters,
+  reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, type AdminLocation, type FeedFilters, type LocationKind,
 } from './lib/api'
 import { isSupabaseConfigured, supabase, type DiscoveryPost, type Profile } from './lib/supabase'
 
@@ -516,6 +516,7 @@ function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | 
         <StatCard icon={TicketPercent} value={stats?.requests ?? requests.length} label="Promotion requests" />
         <StatCard icon={WalletCards} value={stats?.pending_payments ?? pending} label="Awaiting payment" />
       </div>
+      <AdminLocationManager queryClient={queryClient} />
       <section className="dashboard-panel">
         <div className="panel-heading"><div><div className="eyebrow">REQUEST MANAGEMENT</div><h2>Introductions from local businesses.</h2></div><span className="panel-count">{requests.length} requests</span></div>
         {!isSupabaseConfigured ? <div className="empty-state"><p>Connect Supabase to load platform requests.</p></div>
@@ -538,6 +539,64 @@ function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | 
       <div className="dashboard-bottom-note"><ShieldCheck size={16} /> Payment confirmation, subscription activation and publication are enforced by database functions and admin-only policies.</div>
     </div>
   )
+}
+
+const locationLevels: { value: LocationKind; label: string; parentType: LocationKind | null }[] = [
+  { value: 'country', label: 'Country', parentType: null },
+  { value: 'state', label: 'State', parentType: 'country' },
+  { value: 'district', label: 'District', parentType: 'state' },
+  { value: 'city', label: 'City', parentType: 'district' },
+  { value: 'locality', label: 'Area / locality', parentType: 'city' },
+]
+
+function AdminLocationManager({ queryClient }: { queryClient: ReturnType<typeof useQueryClient> }) {
+  const [locationType, setLocationType] = useState<LocationKind>('country')
+  const [parentId, setParentId] = useState('')
+  const [name, setName] = useState('')
+  const [countryCode, setCountryCode] = useState('')
+  const { data: locations = [], isLoading, isError } = useQuery({
+    queryKey: ['admin-locations'],
+    queryFn: fetchAdminLocations,
+  })
+  const level = locationLevels.find((item) => item.value === locationType)!
+  const parentOptions = locations.filter((location) => location.location_type === level.parentType && location.is_active)
+  const createLocation = useMutation({
+    mutationFn: () => createAdminLocation({
+      name,
+      locationType,
+      parentId: level.parentType ? parentId : null,
+      countryCode: countryCode || null,
+    }),
+    onSuccess: async () => {
+      toast.success(`${level.label} added.`)
+      setName('')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-locations'] }),
+        queryClient.invalidateQueries({ queryKey: ['locations'] }),
+      ])
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : 'Location could not be added.'),
+  })
+  const locationById = new Map(locations.map((location) => [location.id, location]))
+
+  return <section className="dashboard-panel location-manager">
+    <div className="panel-heading"><div><div className="eyebrow">LOCATION MANAGEMENT</div><h2>Build your location directory.</h2></div><span className="panel-count">{locations.length} locations</span></div>
+    <p className="location-manager-intro">Add locations from the top down. Each state, district, city, and locality must be linked to its parent.</p>
+    <form className="location-form" onSubmit={(event) => { event.preventDefault(); createLocation.mutate() }}>
+      <label>Location level<select value={locationType} onChange={(event) => { setLocationType(event.target.value as LocationKind); setParentId('') }}>{locationLevels.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>
+      {level.parentType && <label>Parent {locationLevels.find((item) => item.value === level.parentType)?.label.toLowerCase()}<select required value={parentId} onChange={(event) => setParentId(event.target.value)}><option value="">Select parent</option>{parentOptions.map((location) => <option value={location.id} key={location.id}>{location.name}</option>)}</select></label>}
+      <label>{level.label} name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder={`Enter ${level.label.toLowerCase()} name`} /></label>
+      {locationType === 'country' && <label>Country code <input maxLength={2} minLength={2} pattern="[A-Za-z]{2}" value={countryCode} onChange={(event) => setCountryCode(event.target.value.toUpperCase())} placeholder="e.g. IN" /></label>}
+      <button className="button button-dark" disabled={createLocation.isPending || !name.trim() || Boolean(level.parentType && !parentId) || (locationType === 'country' && Boolean(countryCode) && !/^[A-Z]{2}$/.test(countryCode))}>
+        {createLocation.isPending ? <LoaderCircle size={15} className="spin" /> : <Plus size={15} />} Add {level.label.toLowerCase()}
+      </button>
+    </form>
+    {locationType !== 'country' && parentOptions.length === 0 && <p className="location-manager-hint">Add an active {level.parentType} before adding a {level.label.toLowerCase()}.</p>}
+    {isError ? <div className="dashboard-loading">Could not load locations. Check your Supabase connection and admin access.</div>
+      : isLoading ? <div className="dashboard-loading">Loading locations…</div>
+        : locations.length ? <div className="location-list">{locations.map((location: AdminLocation) => <div className="location-list-row" key={location.id}><span className="location-kind">{location.location_type.replace('_', ' ')}</span><b>{location.name}</b><small>{location.parent_id ? `Under ${locationById.get(location.parent_id)?.name ?? 'unknown parent'}` : location.country_code || 'Top level'}</small></div>)}</div>
+          : <div className="empty-state location-empty"><p>No locations yet. Add a country to begin building your directory.</p></div>}
+  </section>
 }
 
 function SecureMarketingImage({ imageUrl }: { imageUrl: string }) {
