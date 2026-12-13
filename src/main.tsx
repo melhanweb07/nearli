@@ -7,6 +7,7 @@ import App from './App'
 import './index.css'
 import './detail-location.css'
 import './post-image.css'
+import './admin-requests.css'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } },

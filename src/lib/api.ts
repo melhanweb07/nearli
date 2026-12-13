@@ -294,7 +294,7 @@ export async function fetchAdminRequests() {
   if (!supabase) return []
   const { data, error } = await supabase
     .from('marketing_requests')
-    .select('id,marketing_title,requested_plan,status,submitted_at,image_url,description,business_profiles(business_name,phone,profiles(full_name,email),categories(name))')
+    .select('id,marketing_title,requested_plan,status,rejection_reason,submitted_at,image_url,description,business_profiles(business_name,phone,profiles(full_name,email),categories(name))')
     .order('submitted_at', { ascending: true })
   if (error) throw error
   return data ?? []
@@ -388,6 +388,15 @@ export async function reviewRequest(requestId: string, action: 'approve' | 'reje
     target_request_id: requestId,
     decision: action,
     review_note: note,
+  })
+  if (error) throw error
+}
+
+export async function cancelAdminRequest(requestId: string) {
+  if (!supabase) throw new Error('Connect Supabase to cancel requests.')
+  const { error } = await supabase.rpc('admin_cancel_request', {
+    target_request_id: requestId,
+    cancellation_note: null,
   })
   if (error) throw error
 }

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  confirmManualPayment, createAdminLocation, createBusinessLogoPreview, createMarketingImagePreview, fetchAdminBusinessDirectory, fetchAdminLocations, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations, fetchLocationsByType,
+  cancelAdminRequest, confirmManualPayment, createAdminLocation, createBusinessLogoPreview, createMarketingImagePreview, fetchAdminBusinessDirectory, fetchAdminLocations, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations, fetchLocationsByType,
   fetchMyLikes, fetchMySavedPosts, fetchNotifications, fetchOwnerAnalytics, fetchOwnerRequests, fetchPostBySlug,
   fetchPosts, fetchProfile, markNotificationRead, publishRequest, recordAnalytics, reportPost,
   reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, type AdminLocation, type FeedFilters, type LocationKind,
@@ -782,14 +782,23 @@ function formatAdminDate(value: string | null) {
 
 function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | null; loading: boolean; queryClient: ReturnType<typeof useQueryClient> }) {
   const [paymentRequest, setPaymentRequest] = useState<string | null>(null)
+  const [requestTab, setRequestTab] = useState<'new' | 'published' | 'cancelled'>('new')
   const { data: requests = [], isLoading } = useQuery({ queryKey: ['admin-requests'], queryFn: fetchAdminRequests, enabled: profile?.role === 'admin' })
   const { data: stats } = useQuery({ queryKey: ['admin-stats'], queryFn: fetchAdminStats, enabled: profile?.role === 'admin' })
   const review = useMutation({ mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' }) => reviewRequest(id, action), onSuccess: () => { toast.success('Request review saved.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }) }, onError: (error) => toast.error(error.message) })
   const publish = useMutation({ mutationFn: publishRequest, onSuccess: () => { toast.success('Promotion published.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }); void queryClient.invalidateQueries({ queryKey: ['admin-stats'] }) }, onError: (error) => toast.error(error.message) })
+  const cancel = useMutation({ mutationFn: cancelAdminRequest, onSuccess: () => { toast.success('Request cancelled and any published promotion unpublished.'); setPaymentRequest(null); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }); void queryClient.invalidateQueries({ queryKey: ['admin-stats'] }) }, onError: (error) => toast.error(error.message) })
   if (loading) return <div className="page-loading"><LoaderCircle size={18} className="spin" /> Verifying administrator access…</div>
   if (!profile) return <Navigate to="/login" replace />
   if (profile.role !== 'admin') return <div className="access-denied content-width"><ShieldCheck size={26} /><h1>Administrator access only.</h1><p>This area is protected by Supabase row-level security as well as account checks.</p><Link to="/" className="text-link">Back to Nearli <ArrowRight size={15} /></Link></div>
   const pending = requests.filter((request: any) => ['submitted', 'under_review', 'contacted', 'payment_pending'].includes(request.status)).length
+  const requestGroups = {
+    new: requests.filter((request: any) => !['published', 'rejected', 'cancelled'].includes(request.status)),
+    published: requests.filter((request: any) => request.status === 'published'),
+    cancelled: requests.filter((request: any) => ['rejected', 'cancelled'].includes(request.status)),
+  }
+  const visibleRequests = requestGroups[requestTab]
+  const tabLabels = { new: 'New requests', published: 'Published', cancelled: 'Cancelled / rejected' }
   return (
     <div className="dashboard-page content-width admin-page">
       <div className="dashboard-welcome"><div><div className="eyebrow"><ShieldCheck size={14} /> ADMINISTRATION / OVERVIEW</div><h1>Platform <span>desk.</span></h1><p>Review new introductions and manage manual promotion payments.</p></div></div>
@@ -802,21 +811,32 @@ function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | 
       <AdminBusinessDirectory />
       <AdminLocationManager queryClient={queryClient} />
       <section className="dashboard-panel">
-        <div className="panel-heading"><div><div className="eyebrow">REQUEST MANAGEMENT</div><h2>Introductions from local businesses.</h2></div><span className="panel-count">{requests.length} requests</span></div>
+        <div className="panel-heading"><div><div className="eyebrow">REQUEST MANAGEMENT</div><h2>Introductions from local businesses.</h2></div><span className="panel-count">{requests.length} total</span></div>
+        <div className="admin-request-tabs" role="tablist" aria-label="Promotion request status">
+          {(Object.keys(tabLabels) as Array<keyof typeof tabLabels>).map((tab) => (
+            <button key={tab} type="button" role="tab" aria-selected={requestTab === tab} className={requestTab === tab ? 'active' : ''} onClick={() => { setRequestTab(tab); setPaymentRequest(null) }}>
+              {tabLabels[tab]}<span>{requestGroups[tab].length}</span>
+            </button>
+          ))}
+        </div>
         {!isSupabaseConfigured ? <div className="empty-state"><p>Connect Supabase to load platform requests.</p></div>
           : isLoading ? <div className="dashboard-loading">Loading requests…</div>
-            : !requests.length ? <div className="empty-state dashboard-empty"><div className="empty-icon"><Check size={21} /></div><h3>All caught up.</h3><p>New business introductions will appear here when submitted.</p></div>
-              : <div className="admin-request-list">{requests.map((request: any) => (
+            : !visibleRequests.length ? <div className="empty-state dashboard-empty"><div className="empty-icon"><Check size={21} /></div><h3>{requestTab === 'new' ? 'All caught up.' : `No ${tabLabels[requestTab].toLowerCase()} promotions.`}</h3><p>{requestTab === 'new' ? 'New business introductions will appear here when submitted.' : 'Promotions will appear here when their status changes.'}</p></div>
+              : <div className="admin-request-list">{visibleRequests.map((request: any) => (
                 <article className="admin-request-card" key={request.id}>
                   <div className="admin-request-top"><div className="request-row-icon"><Store size={17} /></div><div className="request-row-title"><b>{request.business_profiles?.business_name ?? 'Business'}</b><small>{request.marketing_title} · {new Date(request.submitted_at).toLocaleDateString()}</small></div><span className={`status-pill status-${request.status}`}>{request.status.replaceAll('_', ' ')}</span><span className={`plan-badge ${request.requested_plan}`}>{request.requested_plan}</span></div>
-                  <div className="admin-request-content">{request.image_url && <SecureMarketingImage imageUrl={request.image_url} />}<div><p>{request.description}</p><small>{request.business_profiles?.profiles?.full_name ?? 'Owner'} · {request.business_profiles?.profiles?.email ?? ''} · {request.business_profiles?.phone ?? ''}</small>{request.business_profiles?.categories?.name && <small>{request.business_profiles.categories.name}</small>}</div></div>
-                  <div className="admin-actions">
-                    <button className="button button-outline" onClick={() => setPaymentRequest(paymentRequest === request.id ? null : request.id)}><WalletCards size={15} /> Payment management</button>
-                    <button className="button button-outline" onClick={() => review.mutate({ id: request.id, action: 'reject' })} disabled={review.isPending}>Request changes / reject</button>
-                    <button className="button button-outline" onClick={() => publish.mutate(request.id)} disabled={publish.isPending || request.status !== 'approved'}><ArrowUpRight size={15} /> Publish</button>
-                    <button className="button button-dark" onClick={() => review.mutate({ id: request.id, action: 'approve' })} disabled={review.isPending}><Check size={15} /> Approve request</button>
-                  </div>
-                  {paymentRequest === request.id && <ManualPaymentForm request={request} onClose={() => setPaymentRequest(null)} queryClient={queryClient} />}
+                  <div className="admin-request-content">{request.image_url && <SecureMarketingImage imageUrl={request.image_url} />}<div><p>{request.description}</p><small>{request.business_profiles?.profiles?.full_name ?? 'Owner'} · {request.business_profiles?.profiles?.email ?? ''} · {request.business_profiles?.phone ?? ''}</small>{request.business_profiles?.categories?.name && <small>{request.business_profiles.categories.name}</small>}{request.rejection_reason && <small className="admin-request-reason">Note: {request.rejection_reason}</small>}</div></div>
+                  {requestTab !== 'cancelled' && <div className="admin-actions">
+                    {requestTab === 'new' && <>
+                      <button className="button button-outline" onClick={() => setPaymentRequest(paymentRequest === request.id ? null : request.id)}><WalletCards size={15} /> Payment management</button>
+                      <button className="button button-outline admin-reject-action" onClick={() => { if (window.confirm(`Reject the request for “${request.marketing_title}”?`)) review.mutate({ id: request.id, action: 'reject' }) }} disabled={review.isPending}>Reject request</button>
+                      <button className="button button-dark" onClick={() => review.mutate({ id: request.id, action: 'approve' })} disabled={review.isPending}><Check size={15} /> Approve request</button>
+                      <button className="button button-outline admin-cancel-action" onClick={() => { if (window.confirm(`Cancel the request for “${request.marketing_title}”?`)) cancel.mutate(request.id) }} disabled={cancel.isPending}>Cancel request</button>
+                      <button className="button button-outline" onClick={() => publish.mutate(request.id)} disabled={publish.isPending || request.status !== 'approved'}><ArrowUpRight size={15} /> Publish</button>
+                    </>}
+                    {requestTab === 'published' && <button className="button button-outline admin-cancel-action" onClick={() => { if (window.confirm(`Cancel “${request.marketing_title}” and take it offline?`)) cancel.mutate(request.id) }} disabled={cancel.isPending}>Cancel promotion</button>}
+                  </div>}
+                  {requestTab === 'new' && paymentRequest === request.id && <ManualPaymentForm request={request} onClose={() => setPaymentRequest(null)} queryClient={queryClient} />}
                 </article>
               ))}</div>}
       </section>

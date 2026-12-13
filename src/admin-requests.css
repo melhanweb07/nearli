@@ -1,0 +1,97 @@
+.admin-request-tabs {
+  display: flex;
+  gap: 7px;
+  padding: 12px 18px 0;
+  border-bottom: 1px solid #ececf1;
+  overflow-x: auto;
+}
+
+.admin-request-tabs button {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: #777d8a;
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .18s, background .18s, border-color .18s;
+}
+
+.admin-request-tabs button:hover {
+  color: #5146b4;
+  background: #f8f7ff;
+}
+
+.admin-request-tabs button.active {
+  border-color: #e8e4fa;
+  border-bottom-color: #7164d1;
+  background: #f8f7ff;
+  color: #5549bb;
+}
+
+.admin-request-tabs button span {
+  min-width: 19px;
+  padding: 3px 5px;
+  border-radius: 10px;
+  background: #f0eff4;
+  color: #737886;
+  font-size: 8px;
+  text-align: center;
+}
+
+.admin-request-tabs button.active span {
+  background: #e9e5ff;
+  color: #594bb9;
+}
+
+.admin-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.admin-actions .admin-reject-action {
+  border-color: #f0d7d7;
+  color: #a64e55;
+}
+
+.admin-actions .admin-reject-action:hover,
+.admin-actions .admin-cancel-action:hover {
+  border-color: #d98b8e;
+  background: #fff4f3;
+  color: #a0444b;
+}
+
+.admin-actions .admin-cancel-action {
+  border-color: #efcaca;
+  color: #a64e55;
+}
+
+.admin-request-content .admin-request-reason {
+  margin-top: 7px;
+  color: #a64e55;
+}
+
+@media (max-width: 720px) {
+  .admin-request-tabs {
+    gap: 3px;
+    padding-inline: 10px;
+  }
+
+  .admin-request-tabs button {
+    min-height: 36px;
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 8px;
+  }
+
+  .admin-actions {
+    justify-content: flex-start;
+  }
+}
