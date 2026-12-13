@@ -141,7 +141,10 @@ export async function togglePostLike(postId: string, liked: boolean) {
     const { error } = await supabase.from('post_likes').delete().eq('post_id', postId)
     if (error) throw error
   } else {
-    const { error } = await supabase.from('post_likes').insert({ post_id: postId })
+    const { error } = await supabase.from('post_likes').upsert(
+      { post_id: postId },
+      { onConflict: 'post_id,user_id', ignoreDuplicates: true },
+    )
     if (error) throw error
   }
 }

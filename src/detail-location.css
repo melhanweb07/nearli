@@ -68,3 +68,22 @@
     margin-left: 43px;
   }
 }
+
+.detail-business small {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid #f3d2b8;
+  border-radius: 999px;
+  background: #fff3e8;
+  color: #b85e24;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.detail-business small svg {
+  color: #e47b36;
+}

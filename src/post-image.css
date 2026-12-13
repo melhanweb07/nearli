@@ -1,0 +1,32 @@
+.post-image-button {
+  height: auto;
+  aspect-ratio: 1.65;
+  background: #f2f3f6;
+}
+
+.post-image,
+.detail-image {
+  object-fit: contain;
+  background: #f2f3f6;
+}
+
+.post-card:hover .post-image {
+  transform: none;
+}
+
+.image-location {
+  border: 1px solid #f3d2b8;
+  background: #fff3e8;
+  color: #b85e24;
+  box-shadow: 0 3px 12px #4c27151a;
+}
+
+.image-location svg {
+  color: #e47b36;
+}
+
+@media (max-width: 720px) {
+  .post-image-button {
+    aspect-ratio: 1.65;
+  }
+}
