@@ -195,6 +195,7 @@ function HomePage({ profile }: { profile: Profile | null }) {
           </div>
         </div>
       </section>
+      <AreaDiscoverySection />
       <HomePromotionSections profile={profile} />
       <section className="trust-strip"><div className="content-width trust-strip-inner"><span>Discover more of your neighbourhood</span><div><span><MapPin size={15} /> Hyperlocal by design</span><span><ShieldCheck size={15} /> Thoughtfully curated</span><span><Sparkles size={15} /> Powered by local stories</span></div></div></section>
       <section className="section content-width" id="categories">
@@ -263,14 +264,14 @@ function ExplorePage({ profile }: { profile: Profile | null }) {
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState(params.get('q') ?? '')
   const [debounced, setDebounced] = useState(search)
-  const [locationId, setLocationId] = useState('')
+  const [locationId, setLocationId] = useState(params.get('districtId') || params.get('stateId') || '')
   const [category, setCategory] = useState(params.get('category') ?? '')
   const [page, setPage] = useState(0)
   useEffect(() => { const timer = window.setTimeout(() => setDebounced(search), 350); return () => window.clearTimeout(timer) }, [search])
   useEffect(() => { setParams((current) => { if (debounced) current.set('q', debounced); else current.delete('q'); if (category) current.set('category', category); else current.delete('category'); return current }, { replace: true }) }, [debounced, category, setParams])
   const filters = useMemo<FeedFilters>(() => ({ search: debounced, category, locationId, page }), [debounced, category, locationId, page])
   const { data: posts = [], isLoading, isError } = useQuery({ queryKey: ['posts', filters], queryFn: () => fetchPosts(filters), enabled: isSupabaseConfigured })
-  return <div className="explore-page content-width"><div className="page-kicker"><span>NEARLI / DISCOVER</span><span><MapPin size={14} /> Around you</span></div><div className="explore-title-row"><div><div className="eyebrow">THE GOOD STUFF, NEARBY</div><h1>Find something <span>local.</span></h1><p>Discover independent businesses and special finds around your neighbourhood.</p></div><div className="explore-count"><span>01</span><small>YOUR LOCAL<br />DISCOVERY GUIDE</small></div></div><div className="explore-controls"><label className="explore-input"><Search size={18} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0) }} placeholder="Search a business, service or something you need" /><kbd>↵</kbd></label><LocationPicker onChange={(id) => { setLocationId(id ?? ''); setPage(0) }} /><label className="category-select"><Filter size={16} /><select value={category} onChange={(event) => { setCategory(event.target.value); setPage(0) }}><option value="">All categories</option><CategoryOptions /></select><ChevronDown size={15} /></label></div><div className="explore-chips"><button className={!category ? 'active' : ''} onClick={() => setCategory('')}>Everything</button><CategoryChips onSelect={(value) => { setCategory(value); setPage(0) }} selected={category} /><span className="chips-end"><span className="open-dot" /> Live discoveries</span></div><FeedGrid posts={posts} loading={isLoading} error={isError} profile={profile} onNext={() => setPage((p) => p + 1)} page={page} /></div>
+  return <div className="explore-page content-width"><div className="page-kicker"><span>NEARLI / DISCOVER</span><span><MapPin size={14} /> Around you</span></div><div className="explore-title-row"><div><div className="eyebrow">THE GOOD STUFF, NEARBY</div><h1>Find something <span>local.</span></h1><p>Discover independent businesses and special finds around your neighbourhood.</p></div><div className="explore-count"><span>01</span><small>YOUR LOCAL<br />DISCOVERY GUIDE</small></div></div><div className="explore-controls"><label className="explore-input"><Search size={18} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0) }} placeholder="Search a business, service or something you need" /><kbd>↵</kbd></label><LocationPicker initialStateId={params.get('stateId') ?? ''} initialDistrictId={params.get('districtId') ?? ''} onChange={(id, stateId, districtId) => { setLocationId(id ?? ''); setPage(0); setParams((current) => { if (stateId) current.set('stateId', stateId); else current.delete('stateId'); if (districtId) current.set('districtId', districtId); else current.delete('districtId'); return current }, { replace: true }) }} /><label className="category-select"><Filter size={16} /><select value={category} onChange={(event) => { setCategory(event.target.value); setPage(0) }}><option value="">All categories</option><CategoryOptions /></select><ChevronDown size={15} /></label></div><div className="explore-chips"><button className={!category ? 'active' : ''} onClick={() => setCategory('')}>Everything</button><CategoryChips onSelect={(value) => { setCategory(value); setPage(0) }} selected={category} /><span className="chips-end"><span className="open-dot" /> Live discoveries</span></div><FeedGrid posts={posts} loading={isLoading} error={isError} profile={profile} onNext={() => setPage((p) => p + 1)} page={page} /></div>
 }
 
 function CategoryOptions() {
@@ -283,9 +284,74 @@ function CategoryChips({ onSelect, selected }: { onSelect: (value: string) => vo
   return <>{data.slice(0, 5).map((category) => <button key={category.id} className={selected === category.slug ? 'active' : ''} onClick={() => onSelect(selected === category.slug ? '' : category.slug)}>{category.name}</button>)}</>
 }
 
-function LocationPicker({ onChange }: { onChange: (id: string | null) => void }) {
+function AreaDiscoverySection() {
   const [stateId, setStateId] = useState('')
-  const [districtId, setDistrictId] = useState('')
+  const navigate = useNavigate()
+  const statesQuery = useQuery({
+    queryKey: ['locations', 'states'],
+    queryFn: () => fetchLocationsByType('state'),
+    enabled: isSupabaseConfigured,
+  })
+  const placesQuery = useQuery({
+    queryKey: ['locations', 'districts', stateId],
+    queryFn: () => fetchLocationsByType('district', stateId),
+    enabled: isSupabaseConfigured && Boolean(stateId),
+  })
+  const states = statesQuery.data ?? []
+  const places = placesQuery.data ?? []
+
+  return <section className="area-discovery-section">
+    <div className="content-width area-discovery-inner">
+      <div className="area-discovery-heading">
+        <div className="eyebrow">START SOMEWHERE CLOSE</div>
+        <h2>Find your <span>place.</span></h2>
+        <p>Choose a state to see the places we cover.</p>
+      </div>
+      <div className="area-discovery-content">
+        <div className="area-discovery-label"><MapPin size={15} /> Pick a state</div>
+        {statesQuery.isLoading
+          ? <p className="area-discovery-hint">Loading locations…</p>
+          : statesQuery.isError
+            ? <p className="area-discovery-hint">Locations couldn’t be loaded. Please try again later.</p>
+            : states.length
+              ? <div className="area-discovery-options" aria-label="Available states">
+                {states.map((state) => <button
+                  type="button"
+                  key={state.id}
+                  className={stateId === state.id ? 'active' : ''}
+                  aria-pressed={stateId === state.id}
+                  onClick={() => setStateId(state.id)}
+                >{state.name}</button>)}
+              </div>
+              : <p className="area-discovery-hint">No locations have been added yet.</p>}
+        {stateId && <div className="area-discovery-places">
+          <div className="area-discovery-label">{placesQuery.isLoading ? 'Loading places…' : `Places in ${states.find((state) => state.id === stateId)?.name ?? 'this state'}`}</div>
+          {placesQuery.isError
+            ? <p className="area-discovery-hint">Places couldn’t be loaded. Please try again later.</p>
+            : places.length
+              ? <div className="area-discovery-options area-discovery-place-options">
+                {places.map((place) => <button
+                  type="button"
+                  className="area-discovery-place"
+                  key={place.id}
+                  aria-label={`Show promotions in ${place.name}`}
+                  onClick={() => navigate(`/explore?stateId=${encodeURIComponent(stateId)}&districtId=${encodeURIComponent(place.id)}`)}
+                ><MapPin size={13} />{place.name}</button>)}
+              </div>
+              : !placesQuery.isLoading && <p className="area-discovery-hint">No places listed for this state yet.</p>}
+        </div>}
+      </div>
+    </div>
+  </section>
+}
+
+function LocationPicker({ onChange, initialStateId = '', initialDistrictId = '' }: { onChange: (id: string | null, stateId: string, districtId: string) => void; initialStateId?: string; initialDistrictId?: string }) {
+  const [stateId, setStateId] = useState(initialStateId)
+  const [districtId, setDistrictId] = useState(initialDistrictId)
+  useEffect(() => {
+    setStateId(initialStateId)
+    setDistrictId(initialDistrictId)
+  }, [initialStateId, initialDistrictId])
   const statesQuery = useQuery({
     queryKey: ['locations', 'states'],
     queryFn: () => fetchLocationsByType('state'),
@@ -327,7 +393,7 @@ function LocationPicker({ onChange }: { onChange: (id: string | null) => void })
       const nextStateId = event.target.value
       setStateId(nextStateId)
       setDistrictId('')
-      onChange(nextStateId || null)
+      onChange(nextStateId || null, nextStateId, '')
     }}>
       <option value="">{statePlaceholder}</option>
       {(statesQuery.data ?? []).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
@@ -336,13 +402,13 @@ function LocationPicker({ onChange }: { onChange: (id: string | null) => void })
     <select value={districtId} aria-label="Filter by district" disabled={!stateId || (districtsQuery.isError && !districtsQuery.data?.length)} onChange={(event) => {
       const nextDistrictId = event.target.value
       setDistrictId(nextDistrictId)
-      onChange(nextDistrictId || stateId || null)
+      onChange(nextDistrictId || stateId || null, stateId, nextDistrictId)
     }}>
       <option value="">{districtPlaceholder}</option>
       {(districtsQuery.data ?? []).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
     </select>
     <ChevronDown size={13} />
-    <button title="Reset location" aria-label="Reset location" onClick={() => { setStateId(''); setDistrictId(''); onChange(null) }}><X size={13} /></button>
+    <button title="Reset location" aria-label="Reset location" onClick={() => { setStateId(''); setDistrictId(''); onChange(null, '', '') }}><X size={13} /></button>
   </div>
 }
 
