@@ -21,7 +21,7 @@ import {
   reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, updateProfileName, type AdminLocation, type FeedFilters, type LocationKind,
 } from './lib/api'
 import { isSupabaseConfigured, supabase, type DiscoveryPost, type Profile } from './lib/supabase'
-const HeroParticleVisual = lazy(() => import('./components/HeroParticleVisual'))
+const HeroMarketingShowcase = lazy(() => import('./components/HeroMarketingShowcase'))
 
 const OwnerAnalyticsChart = lazy(() => import('./components/OwnerAnalyticsChart'))
 
@@ -178,15 +178,26 @@ function HomePage({ profile }: { profile: Profile | null }) {
     const content = heroContentRef.current
     if (!content || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const context = gsap.context(() => {
-      gsap.fromTo('.hero-copy > *', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.75, stagger: 0.11, ease: 'power3.out', clearProps: 'all' })
-    }, content)
+      const entrance = gsap.timeline({ defaults: { ease: 'power3.out' } })
+      entrance
+        .fromTo('.home-shell .site-header', { opacity: 0, y: -14 }, { opacity: 1, y: 0, duration: 0.65, clearProps: 'all' })
+        .fromTo('.home-shell .main-nav a, .home-shell .header-actions > *', { opacity: 0, y: -7 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.045, clearProps: 'all' }, '-=0.28')
+        .fromTo('.hero-badge', { opacity: 0, scale: 0.94, y: 10 }, { opacity: 1, scale: 1, y: 0, duration: 0.5, clearProps: 'all' }, '-=0.1')
+        .fromTo('.hero-art', { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.8, clearProps: 'all' }, '-=0.35')
+        .fromTo('.hero-heading', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.65, clearProps: 'all' }, '-=0.62')
+        .fromTo('.hero-heading span', { opacity: 0, yPercent: 24 }, { opacity: 1, yPercent: 0, duration: 0.55, clearProps: 'all' }, '-=0.28')
+        .fromTo('.hero-subtitle', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.5, clearProps: 'all' }, '-=0.24')
+        .fromTo('.hero-search', { opacity: 0, y: 12, scale: 0.985 }, { opacity: 1, y: 0, scale: 1, duration: 0.55, clearProps: 'all' }, '-=0.18')
+        .fromTo('.hero-actions > *', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.42, stagger: 0.09, clearProps: 'all' }, '-=0.2')
+        .fromTo('.hero-highlights > *', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.07, clearProps: 'all' }, '-=0.16')
+    })
     return () => context.revert()
   }, [])
   return (
     <>
       <section className="hero-section">
         <div className="hero-inner content-width">
-          <Suspense fallback={<div className="hero-art hero-art-loading" aria-hidden="true" />}><HeroParticleVisual /></Suspense>
+          <Suspense fallback={<div className="hero-art hero-art-loading" aria-hidden="true" />}><HeroMarketingShowcase /></Suspense>
           <div className="hero-copy" ref={heroContentRef}>
             <div className="hero-badge"><Sparkles size={16} /> LOCAL DISCOVERY, A LITTLE CLOSER</div>
             <h1 className="hero-heading">Find your next<br /><span>local favorite.</span></h1>
