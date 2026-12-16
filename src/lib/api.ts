@@ -156,6 +156,33 @@ export async function fetchMyLikes() {
   return (data ?? []).map((row) => row.post_id)
 }
 
+export async function fetchMyLikedPosts(): Promise<DiscoveryPost[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase
+    .from('post_likes')
+    .select('created_at,marketing_posts!inner(slug)')
+    .order('created_at', { ascending: false })
+  if (error) throw error
+
+  const slugs = (data ?? []).flatMap((row) => row.marketing_posts.map((post) => post.slug as string))
+  const posts = await Promise.all(slugs.map(fetchPostBySlug))
+  return posts.filter((post): post is DiscoveryPost => post !== null)
+}
+
+export async function updateProfileName(profileId: string, fullName: string) {
+  if (!supabase) throw new Error('Connect Supabase to update your profile.')
+  const name = fullName.trim()
+  if (!name) throw new Error('Enter your name before saving.')
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ full_name: name })
+    .eq('id', profileId)
+    .select('full_name')
+    .single()
+  if (error) throw error
+  return data.full_name
+}
+
 export async function fetchMySavedPosts() {
   if (!supabase) return []
   const { data, error } = await supabase.from('saved_posts').select('post_id')

@@ -10,15 +10,15 @@ import {
   ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, Bookmark,
   Building2, Check, ChevronDown, ChevronLeft, CircleHelp, Compass,
   ExternalLink, Eye, Facebook, Filter, Heart, LoaderCircle, LockKeyhole,
-  LogOut, MapPin, Menu, MessageCircle, Navigation, Plus, Search, Share2, ShieldCheck,
+  LogOut, MapPin, Menu, MessageCircle, Navigation, Plus, Search, Share2, ShieldCheck, UserRound,
   Sparkles, Store, TicketPercent, TrendingUp, Users, WalletCards, X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   cancelAdminRequest, confirmManualPayment, createAdminLocation, createBusinessLogoPreview, createMarketingImagePreview, fetchAdminBusinessDirectory, fetchAdminLocations, fetchAdminRequests, fetchAdminStats, fetchCategories, fetchLocations, fetchLocationsByType,
-  fetchMyLikes, fetchMySavedPosts, fetchNotifications, fetchOwnerAnalytics, fetchOwnerRequests, fetchPostBySlug,
+  fetchMyLikedPosts, fetchMyLikes, fetchMySavedPosts, fetchNotifications, fetchOwnerAnalytics, fetchOwnerRequests, fetchPostBySlug,
   fetchPosts, fetchProfile, markNotificationRead, publishRequest, recordAnalytics, reportPost,
-  reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, type AdminLocation, type FeedFilters, type LocationKind,
+  reviewRequest, submitMarketingRequest, togglePostLike, toggleSavedPost, updateProfileName, type AdminLocation, type FeedFilters, type LocationKind,
 } from './lib/api'
 import { isSupabaseConfigured, supabase, type DiscoveryPost, type Profile } from './lib/supabase'
 const HeroParticleVisual = lazy(() => import('./components/HeroParticleVisual'))
@@ -114,6 +114,7 @@ function App() {
               <>
                 <NotificationBell />
                 <Link to={dashboardPath} className="header-dashboard"><span className="avatar">{auth.profile.full_name?.slice(0, 1) || 'U'}</span><span className="header-user">{auth.profile.full_name || 'My account'}</span></Link>
+                <Link to="/profile" className={`header-profile-link ${location.pathname === '/profile' ? 'active' : ''}`} aria-label="Profile"><UserRound size={16} /><span>Profile</span></Link>
                 <button className="icon-button logout-button" onClick={logout} title="Sign out"><LogOut size={17} /></button>
               </>
             ) : <><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark header-cta" to="/promote">Promote your business <ArrowRight size={15} /></Link></>}
@@ -129,6 +130,7 @@ function App() {
           <Route path="/login" element={auth.profile ? <Navigate to={dashboardPath} replace /> : <AuthPage onAuthenticated={auth.refresh} />} />
           <Route path="/promote" element={<RequestPage profile={auth.profile} />} />
           <Route path="/dashboard" element={<OwnerDashboard profile={auth.profile} loading={auth.loading} />} />
+          <Route path="/profile" element={<ProfilePage profile={auth.profile} loading={auth.loading} onLogout={logout} onProfileUpdated={auth.refresh} />} />
           <Route path="/admin" element={<AdminDashboard profile={auth.profile} loading={auth.loading} queryClient={queryClient} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
@@ -412,6 +414,71 @@ function LocationPicker({ onChange, initialStateId = '', initialDistrictId = '' 
   </div>
 }
 
+function ProfilePage({ profile, loading, onLogout, onProfileUpdated }: {
+  profile: Profile | null
+  loading: boolean
+  onLogout: () => Promise<void>
+  onProfileUpdated: () => Promise<void>
+}) {
+  const [fullName, setFullName] = useState(profile?.full_name ?? '')
+  useEffect(() => { setFullName(profile?.full_name ?? '') }, [profile?.id, profile?.full_name])
+
+  const { data: likedPosts = [], isLoading, isError } = useQuery({
+    queryKey: ['profile-liked-posts', profile?.id],
+    queryFn: fetchMyLikedPosts,
+    enabled: Boolean(profile && isSupabaseConfigured),
+  })
+  const saveName = useMutation({
+    mutationFn: () => {
+      if (!profile) throw new Error('Sign in to update your profile.')
+      return updateProfileName(profile.id, fullName)
+    },
+    onSuccess: async (savedName) => {
+      setFullName(savedName)
+      await onProfileUpdated()
+      toast.success('Your name has been updated.')
+    },
+    onError: (error) => toast.error(error.message),
+  })
+
+  if (loading) return <div className="page-loading"><LoaderCircle size={18} className="spin" /> Loading your profile…</div>
+  if (!profile) return <Navigate to="/login" replace />
+
+  return <div className="profile-page content-width">
+    <div className="profile-page-heading">
+      <div className="eyebrow">YOUR ACCOUNT</div>
+      <h1>Your <span>profile.</span></h1>
+      <p>Manage your details and revisit the promotions you’ve liked.</p>
+    </div>
+    <div className="profile-layout">
+      <section className="profile-card profile-account-card">
+        <div className="profile-card-heading"><span className="profile-avatar">{profile.full_name.trim().slice(0, 1).toUpperCase() || <UserRound size={23} />}</span><div><h2>Account details</h2><p>{profile.email}</p></div></div>
+        <form className="profile-name-form" onSubmit={(event) => { event.preventDefault(); saveName.mutate() }}>
+          <label htmlFor="profile-full-name">Your name</label>
+          <input id="profile-full-name" value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={100} autoComplete="name" required />
+          <button type="submit" className="button button-dark" disabled={saveName.isPending || !fullName.trim() || fullName.trim() === profile.full_name}>
+            {saveName.isPending ? <LoaderCircle size={15} className="spin" /> : 'Save name'}
+          </button>
+        </form>
+        <div className="profile-role"><span>Account type</span><b>{profile.role.replaceAll('_', ' ')}</b></div>
+        <button type="button" className="profile-logout" onClick={() => void onLogout()}><LogOut size={16} /> Log out</button>
+      </section>
+      <section className="profile-card profile-liked-card">
+        <div className="profile-liked-heading"><div><div className="eyebrow"><Heart size={13} /> YOUR COLLECTION</div><h2>Posts you’ve liked</h2><p>Promotions you’ve saved a little love for.</p></div><span className="profile-liked-count">{likedPosts.length}</span></div>
+        {!isSupabaseConfigured
+          ? <div className="empty-state profile-liked-empty"><div className="empty-icon"><Heart size={20} /></div><h3>Connect your account</h3><p>Connect Supabase to see the promotions you’ve liked.</p></div>
+          : isLoading
+            ? <div className="post-grid">{[1, 2, 3].map((n) => <div className="post-skeleton" key={n}><div /><span /><span /></div>)}</div>
+            : isError
+              ? <div className="empty-state profile-liked-empty"><div className="empty-icon"><CircleHelp size={20} /></div><h3>Couldn’t load your liked posts.</h3><p>Please try again in a moment.</p></div>
+              : likedPosts.length
+                ? <div className="post-grid profile-liked-grid">{likedPosts.map((post, index) => <PostCard post={post} key={post.id} index={index} profile={profile} />)}</div>
+                : <div className="empty-state profile-liked-empty"><div className="empty-icon"><Heart size={20} /></div><h3>Your likes will live here.</h3><p>Like a promotion while exploring and it’ll be easy to find again.</p><Link className="text-link" to="/explore">Explore promotions <ArrowRight size={15} /></Link></div>}
+      </section>
+    </div>
+  </div>
+}
+
 function FeedGrid({ posts, loading, error, profile, onNext, page }: { posts: DiscoveryPost[]; loading: boolean; error?: boolean; profile: Profile | null; onNext?: () => void; page: number }) {
   if (!isSupabaseConfigured) return <div className="empty-state"><div className="empty-icon"><MapPin size={22} /></div><h3>Your next local find is waiting.</h3><p>Connect Supabase to see live businesses, offers and discoveries in your area.</p></div>
   if (loading) return <div className="post-grid">{[1, 2, 3].map((n) => <div className="post-skeleton" key={n}><div /><span /><span /></div>)}</div>
@@ -437,7 +504,7 @@ function PostCard({ post, index, profile }: { post: DiscoveryPost; index: number
     mutationFn: () => togglePostLike(post.id, liked),
     onMutate: async () => { const previous = liked; const previousCount = likeCount; setLiked(!previous); setLikeCount((count) => count + (previous ? -1 : 1)); return { previous, previousCount } },
     onError: (error, _variables, context) => { setLiked(context?.previous ?? false); setLikeCount(context?.previousCount ?? post.like_count); toast.error(profile ? error.message : 'Sign in to save a little love for this place.') },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); void queryClient.invalidateQueries({ queryKey: ['home-promotions'] }) },
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['profile-liked-posts'] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); void queryClient.invalidateQueries({ queryKey: ['home-promotions'] }) },
   })
   const saveMutation = useMutation({
     mutationFn: () => toggleSavedPost(post.id, saved),
