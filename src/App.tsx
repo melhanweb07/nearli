@@ -740,10 +740,12 @@ function OwnerDashboard({ profile, loading }: { profile: Profile | null; loading
   const toDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
   const dateFrom = toDateKey(startDate)
   const dateTo = toDateKey(endDate)
-  const { data: analytics = [] } = useQuery({
-    queryKey: ['owner-analytics', dateFrom, dateTo],
+  const { data: analytics = [], isLoading: analyticsLoading, isError: analyticsError, refetch: refetchAnalytics } = useQuery({
+    queryKey: ['owner-analytics', profile?.id, dateFrom, dateTo],
     queryFn: () => fetchOwnerAnalytics(dateFrom, dateTo),
     enabled: profile?.role === 'business_owner',
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   })
   if (loading) return <div className="page-loading"><LoaderCircle size={18} className="spin" /> Loading your account…</div>
   if (!profile) return <Navigate to="/login" replace />
@@ -753,7 +755,7 @@ function OwnerDashboard({ profile, loading }: { profile: Profile | null; loading
   return <div className="dashboard-page content-width">
     <div className="dashboard-welcome"><div><div className="eyebrow">YOUR LOCAL BUSINESS SPACE</div><h1>Good to see you, <span>{profile.full_name.split(' ')[0]}.</span></h1><p>Here’s how your Nearli introductions are coming along.</p></div><Link className="button button-dark" to="/promote"><Plus size={17} /> New promotion</Link></div>
     <div className="dashboard-stats"><StatCard icon={TicketPercent} value={requests.length} label="Introductions" /><StatCard icon={Eye} value={published} label="Published" /><StatCard icon={TrendingUp} value={pending} label="In progress" /><StatCard icon={WalletCards} value="Manual" label="Payment method" /></div>
-    <Suspense fallback={<div className="analytics-panel analytics-loading">Loading your analytics…</div>}><OwnerAnalyticsChart data={analytics} days={days} onDaysChange={setDays} /></Suspense>
+    <Suspense fallback={<div className="analytics-panel analytics-loading">Loading your analytics…</div>}><OwnerAnalyticsChart data={analytics} days={days} onDaysChange={setDays} loading={analyticsLoading} error={analyticsError} onRetry={() => void refetchAnalytics()} /></Suspense>
     <section className="dashboard-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR PROMOTIONS</div><h2>Every introduction, in one place.</h2></div><span className="panel-count">{requests.length} total</span></div>{isLoading ? <div className="dashboard-loading">Loading your requests…</div> : !requests.length ? <div className="empty-state dashboard-empty"><div className="empty-icon"><Building2 size={21} /></div><h3>Your first introduction starts here.</h3><p>Share what makes your business special with the people who live nearby.</p><Link to="/promote" className="text-link">Introduce your business <ArrowRight size={15} /></Link></div> : <div className="request-list">{requests.map((request: any) => <div className="request-row" key={request.id}><div className="request-row-icon"><Store size={17} /></div><div className="request-row-title"><b>{request.business_profiles?.business_name ?? request.marketing_title}</b><small>{request.marketing_title} · {new Date(request.submitted_at).toLocaleDateString()}</small></div><span className={`status-pill status-${request.status}`}>{request.status.replaceAll('_', ' ')}</span><span className={`plan-badge ${request.requested_plan}`}>{request.requested_plan}</span>{request.rejection_reason && <span className="reason-text">{request.rejection_reason}</span>}</div>)}</div>}</section>
     <div className="dashboard-bottom-note"><ShieldCheck size={16} /> Payment and publication are managed securely by Nearli administrators. You can’t publish or change your approved promotions directly.</div>
   </div>

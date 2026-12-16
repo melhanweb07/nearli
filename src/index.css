@@ -493,6 +493,24 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   font-size: 8px;
 }
 
+.analytics-error {
+  min-height: 100px;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 8px;
+}
+
+.analytics-error button {
+  padding: 6px 10px;
+  border: 1px solid #e3e0ef;
+  border-radius: 6px;
+  background: #fff;
+  color: #6556d9;
+  font-size: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 @media (max-width: 720px) {
   .analytics-heading h2 {
     font-size: 13px;
