@@ -424,3 +424,93 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
     margin: 13px 0 18px;
   }
 }
+
+.analytics-heading h2 {
+  font-size: 16px;
+}
+
+.analytics-heading p {
+  margin: 5px 0 0;
+  color: #858a96;
+  font-size: 9px;
+}
+
+.analytics-summary {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.analytics-total {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 120px;
+  padding: 9px 12px;
+  border: 1px solid #eeedf3;
+  border-radius: 8px;
+  background: #fcfbff;
+}
+
+.analytics-total-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 8px;
+}
+
+.analytics-total-icon.views {
+  background: #f0edff;
+  color: #7668d8;
+}
+
+.analytics-total-icon.likes {
+  background: #fff0f2;
+  color: #d87988;
+}
+
+.analytics-total strong,
+.analytics-total small {
+  display: block;
+}
+
+.analytics-total strong {
+  color: #343847;
+  font: 700 14px var(--display);
+}
+
+.analytics-total small {
+  margin-top: 2px;
+  color: #858a96;
+  font-size: 8px;
+}
+
+.analytics-empty {
+  height: auto;
+  justify-content: flex-start;
+  padding: 4px 2px 2px;
+  font-size: 8px;
+}
+
+@media (max-width: 720px) {
+  .analytics-heading h2 {
+    font-size: 13px;
+  }
+
+  .analytics-heading p {
+    max-width: 200px;
+    font-size: 8px;
+    line-height: 1.5;
+  }
+
+  .analytics-summary {
+    gap: 7px;
+    margin-top: 12px;
+  }
+
+  .analytics-total {
+    min-width: 105px;
+    padding: 8px;
+  }
+}

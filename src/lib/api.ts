@@ -488,7 +488,7 @@ export async function createBusinessLogoPreview(imageUrl: string) {
 
 export async function fetchOwnerAnalytics(from: string, to: string) {
   if (!supabase) return []
-  const { data, error } = await supabase.rpc('business_analytics', { date_from: from, date_to: to })
+  const { data, error } = await supabase.rpc('business_engagement_trends', { date_from: from, date_to: to })
   if (error) throw error
   return data ?? []
 }

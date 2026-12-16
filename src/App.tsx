@@ -670,8 +670,9 @@ function OwnerDashboard({ profile, loading }: { profile: Profile | null; loading
   const endDate = new Date()
   const startDate = new Date()
   startDate.setDate(endDate.getDate() - days + 1)
-  const dateFrom = startDate.toISOString().slice(0, 10)
-  const dateTo = endDate.toISOString().slice(0, 10)
+  const toDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const dateFrom = toDateKey(startDate)
+  const dateTo = toDateKey(endDate)
   const { data: analytics = [] } = useQuery({
     queryKey: ['owner-analytics', dateFrom, dateTo],
     queryFn: () => fetchOwnerAnalytics(dateFrom, dateTo),
