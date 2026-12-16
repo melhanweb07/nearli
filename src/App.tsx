@@ -8,7 +8,7 @@ import { motion } from 'framer-motion'
 import gsap from 'gsap'
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, Bookmark,
-  Building2, Check, ChevronDown, ChevronLeft, CircleHelp, Compass,
+  Building2, Check, ChevronDown, ChevronLeft, CircleHelp, Compass, House, Bell, ClipboardList, LayoutDashboard,
   ExternalLink, Eye, Facebook, Filter, Heart, LoaderCircle, LockKeyhole,
   LogOut, MapPin, Menu, MessageCircle, Navigation, Plus, Search, Share2, ShieldCheck, UserRound,
   Sparkles, Store, TicketPercent, TrendingUp, Users, WalletCards, X,
@@ -136,6 +136,7 @@ function App() {
         </Routes>
       </main>
       <Footer />
+      <MobileTabBar profile={auth.profile} pathname={location.pathname} hash={location.hash} />
     </div>
   )
 }
@@ -144,6 +145,11 @@ function NotificationBell() {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
   const { data: notifications = [] } = useQuery({ queryKey: ['notifications'], queryFn: fetchNotifications, enabled: Boolean(supabase) })
+  useEffect(() => {
+    const openNotifications = () => setOpen(true)
+    window.addEventListener('nearli:open-notifications', openNotifications)
+    return () => window.removeEventListener('nearli:open-notifications', openNotifications)
+  }, [])
   useEffect(() => {
     if (!supabase) return
     let active = true
@@ -170,6 +176,41 @@ function NotificationBell() {
     onError: (error) => toast.error(error.message),
   })
   return <div className="notification-wrap"><button className="icon-button notification-button" aria-label="Notifications" onClick={() => setOpen((value) => !value)}><MessageCircle size={17} />{unread > 0 && <span className="notification-count">{unread > 9 ? '9+' : unread}</span>}</button>{open && <div className="notification-popover"><div className="notification-heading"><b>Your updates</b><span>{unread} unread</span></div>{notifications.length ? notifications.slice(0, 8).map((notification: any) => <button className={`notification-item ${notification.is_read ? 'read' : ''}`} key={notification.id} onClick={() => { if (!notification.is_read) markRead.mutate(notification.id) }}><span className="notification-dot" /><span><b>{notification.title}</b><small>{notification.message}</small><time>{new Date(notification.created_at).toLocaleDateString()}</time></span></button>) : <div className="notification-empty">Nothing new for now.</div>}</div>}</div>
+}
+
+function MobileTabBar({ profile, pathname, hash }: { profile: Profile | null; pathname: string; hash: string }) {
+  const navigate = useNavigate()
+  const isAdmin = profile?.role === 'admin'
+  const isActive = (path: string) => path === '/' ? pathname === '/' : pathname === path
+  const isAdminSectionActive = (id: string) => pathname === '/admin' && (hash === `#${id}` || (!hash && id === 'admin-dashboard'))
+  const openAdminSection = (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
+    event.preventDefault()
+    const target = `/admin#${id}`
+    navigate(target)
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      })
+    }))
+  }
+  const openNotifications = () => window.dispatchEvent(new Event('nearli:open-notifications'))
+  return <nav className={`mobile-tab-bar ${profile?.role === 'business_owner' ? 'has-promotion' : ''} ${isAdmin ? 'has-admin' : ''}`} aria-label="Quick navigation">
+    {isAdmin ? <>
+      <a href="/admin#admin-dashboard" className={isAdminSectionActive('admin-dashboard') ? 'active' : ''} aria-current={isAdminSectionActive('admin-dashboard') ? 'page' : undefined} onClick={(event) => openAdminSection(event, 'admin-dashboard')}><LayoutDashboard size={18} /><span>Dashboard</span></a>
+      <a href="/admin#admin-requests" className={isAdminSectionActive('admin-requests') ? 'active' : ''} aria-current={isAdminSectionActive('admin-requests') ? 'page' : undefined} onClick={(event) => openAdminSection(event, 'admin-requests')}><ClipboardList size={18} /><span>Requests</span></a>
+      <a href="/admin#admin-businesses" className={isAdminSectionActive('admin-businesses') ? 'active' : ''} aria-current={isAdminSectionActive('admin-businesses') ? 'page' : undefined} onClick={(event) => openAdminSection(event, 'admin-businesses')}><Building2 size={18} /><span>Businesses</span></a>
+      <a href="/admin#admin-locations" className={isAdminSectionActive('admin-locations') ? 'active' : ''} aria-current={isAdminSectionActive('admin-locations') ? 'page' : undefined} onClick={(event) => openAdminSection(event, 'admin-locations')}><MapPin size={18} /><span>Locations</span></a>
+    </> : <>
+      <Link to="/" className={isActive('/') ? 'active' : ''} aria-current={isActive('/') ? 'page' : undefined}><House size={18} /><span>Home</span></Link>
+      <Link to="/explore" className={isActive('/explore') ? 'active' : ''} aria-current={isActive('/explore') ? 'page' : undefined}><Search size={18} /><span>Explore</span></Link>
+      {profile?.role === 'business_owner' && <Link to="/promote" className={isActive('/promote') ? 'active' : ''} aria-current={isActive('/promote') ? 'page' : undefined}><Store size={18} /><span>Promotion</span></Link>}
+    </>}
+    {profile
+      ? <button type="button" onClick={openNotifications}><Bell size={18} /><span>Notifications</span></button>
+      : <Link to="/login"><Bell size={18} /><span>Notifications</span></Link>}
+    <Link to={profile ? '/profile' : '/login'} className={isActive('/profile') ? 'active' : ''} aria-current={isActive('/profile') ? 'page' : undefined}><UserRound size={18} /><span>Profile</span></Link>
+  </nav>
 }
 
 function HomePage({ profile }: { profile: Profile | null }) {
@@ -500,12 +541,10 @@ function FeedGrid({ posts, loading, error, profile, onNext, page }: { posts: Dis
 
 function PostCard({ post, index, profile }: { post: DiscoveryPost; index: number; profile: Profile | null }) {
   const [liked, setLiked] = useState(false)
-  const [likeCount, setLikeCount] = useState(post.like_count)
   const [saved, setSaved] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  useEffect(() => { setLikeCount(post.like_count) }, [post.id, post.like_count])
   const { data: likedIds = [] } = useQuery({ queryKey: ['likes'], queryFn: fetchMyLikes, enabled: Boolean(profile && isSupabaseConfigured) })
   const { data: savedIds = [] } = useQuery({ queryKey: ['saved-posts'], queryFn: fetchMySavedPosts, enabled: Boolean(profile && isSupabaseConfigured) })
   useEffect(() => { setLiked(likedIds.includes(post.id)) }, [likedIds, post.id])
@@ -513,8 +552,8 @@ function PostCard({ post, index, profile }: { post: DiscoveryPost; index: number
   useEffect(() => { void recordAnalytics(post.id, 'impression').catch((error) => console.error(error)) }, [post.id])
   const likeMutation = useMutation({
     mutationFn: () => togglePostLike(post.id, liked),
-    onMutate: async () => { const previous = liked; const previousCount = likeCount; setLiked(!previous); setLikeCount((count) => count + (previous ? -1 : 1)); return { previous, previousCount } },
-    onError: (error, _variables, context) => { setLiked(context?.previous ?? false); setLikeCount(context?.previousCount ?? post.like_count); toast.error(profile ? error.message : 'Sign in to save a little love for this place.') },
+    onMutate: async () => { const previous = liked; setLiked(!previous); return { previous } },
+    onError: (error, _variables, context) => { setLiked(context?.previous ?? false); toast.error(profile ? error.message : 'Sign in to save a little love for this place.') },
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['profile-liked-posts'] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); void queryClient.invalidateQueries({ queryKey: ['home-promotions'] }) },
   })
   const saveMutation = useMutation({
@@ -534,7 +573,7 @@ function PostCard({ post, index, profile }: { post: DiscoveryPost; index: number
     } else setShareOpen(true)
   }
   const openPost = () => { void recordAnalytics(post.id, 'view').catch((error) => console.error(error)); navigate(`/post/${post.slug}`) }
-  return <motion.article className="post-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * .045, duration: .28 }}><button className="post-image-button" onClick={openPost} aria-label={`View ${post.title}`}><img className="post-image" src={post.image_url} alt={post.title} loading="lazy" /><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan === 'elite' ? <BadgeCheck size={12} /> : post.subscription_plan === 'premium' ? <Sparkles size={12} /> : <span className="badge-dot" />}{post.subscription_plan}</span><span className="image-location"><MapPin size={12} />{post.location_name}</span></button><div className="post-body"><div className="post-business-row"><span className="business-monogram">{post.business_name?.slice(0, 1)}</span><span><b>{post.business_name}</b><small>{post.category_name} · {post.location_name}</small></span><span className="sponsored-label">Sponsored</span></div><button className="post-title-button" onClick={openPost}><h3>{post.title}</h3></button><p className="post-description">{post.description}</p><div className="post-stats"><span><Eye size={14} />{formatCount(post.view_count)}</span><span><Heart size={14} />{formatCount(likeCount)}</span><span><Share2 size={14} />{formatCount(post.share_count)}</span></div><div className="post-actions"><button className={`post-action ${liked ? 'liked' : ''}`} disabled={likeMutation.isPending} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} aria-label={liked ? 'Unlike post' : 'Like post'}><Heart size={17} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className={`post-action ${saved ? 'liked' : ''}`} onClick={() => { if (!profile) { toast('Sign in to save local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; saveMutation.mutate() }} aria-label={saved ? 'Remove saved post' : 'Save post'}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />{saved ? 'Saved' : 'Save'}</button><button className="post-action" onClick={() => navigator.share ? void share() : setShareOpen(true)}><Share2 size={16} />Share</button><button className="post-action post-view" onClick={openPost}>View <ArrowRight size={15} /></button></div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}</motion.article>
+  return <motion.article className="post-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * .045, duration: .28 }}><button className="post-image-button" onClick={openPost} aria-label={`View ${post.title}`}><img className="post-image" src={post.image_url} alt={post.title} loading="lazy" /><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan === 'elite' ? <BadgeCheck size={12} /> : post.subscription_plan === 'premium' ? <Sparkles size={12} /> : <span className="badge-dot" />}{post.subscription_plan}</span><span className="image-location"><MapPin size={12} />{post.location_name}</span></button><div className="post-body"><div className="post-business-row"><span className="business-monogram">{post.business_name?.slice(0, 1)}</span><span><b>{post.business_name}</b><small>{post.category_name} · {post.location_name}</small></span><span className="sponsored-label">Sponsored</span></div><button className="post-title-button" onClick={openPost}><h3>{post.title}</h3></button><p className="post-description">{post.description}</p><div className="post-stats"><span><Eye size={14} />{formatCount(post.view_count)}</span><span><Share2 size={14} />{formatCount(post.share_count)}</span></div><div className="post-actions"><button className={`post-action ${liked ? 'liked' : ''}`} disabled={likeMutation.isPending} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} aria-label={liked ? 'Unlike post' : 'Like post'}><Heart size={17} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className={`post-action ${saved ? 'liked' : ''}`} onClick={() => { if (!profile) { toast('Sign in to save local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; saveMutation.mutate() }} aria-label={saved ? 'Remove saved post' : 'Save post'}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />{saved ? 'Saved' : 'Save'}</button><button className="post-action" onClick={() => navigator.share ? void share() : setShareOpen(true)}><Share2 size={16} />Share</button><button className="post-action post-view" onClick={openPost}>View <ArrowRight size={15} /></button></div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}</motion.article>
 }
 
 function ShareDialog({ post, onClose, onShared }: { post: DiscoveryPost; onClose: () => void; onShared: () => void }) {
@@ -554,7 +593,6 @@ function ShareDialog({ post, onClose, onShared }: { post: DiscoveryPost; onClose
 function PostPage({ profile }: { profile: Profile | null }) {
   const { slug = '' } = useParams()
   const [liked, setLiked] = useState(false)
-  const [likeCount, setLikeCount] = useState(0)
   const [shareOpen, setShareOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
   const navigate = useNavigate()
@@ -563,8 +601,8 @@ function PostPage({ profile }: { profile: Profile | null }) {
   const { data: likedIds = [] } = useQuery({ queryKey: ['likes'], queryFn: fetchMyLikes, enabled: Boolean(profile && isSupabaseConfigured) })
   const likeMutation = useMutation({
     mutationFn: () => togglePostLike(post!.id, liked),
-    onMutate: () => { setLiked(!liked); setLikeCount((count) => count + (liked ? -1 : 1)) },
-    onError: (error) => { setLiked(liked); setLikeCount(post?.like_count ?? 0); toast.error(error.message) },
+    onMutate: () => { setLiked(!liked) },
+    onError: (error) => { setLiked(liked); toast.error(error.message) },
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['likes'] }); void queryClient.invalidateQueries({ queryKey: ['post', slug] }); void queryClient.invalidateQueries({ queryKey: ['posts'] }); void queryClient.invalidateQueries({ queryKey: ['home-promotions'] }) },
   })
   const reportMutation = useMutation({
@@ -574,7 +612,6 @@ function PostPage({ profile }: { profile: Profile | null }) {
   })
   useEffect(() => {
     if (!post) return
-    setLikeCount(post.like_count)
     void recordAnalytics(post.id, 'view').catch((error) => console.error(error))
     document.title = `${post.title} | ${post.business_name} — Nearli`
     setMeta('description', post.description)
@@ -607,7 +644,7 @@ function PostPage({ profile }: { profile: Profile | null }) {
     ? `${post.business_latitude},${post.business_longitude}`
     : [post.business_name, shopLocation].filter(Boolean).join(', ')
   const mapUrl = mapQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}` : null
-  return <div className="post-detail content-width"><Link to="/explore" className="back-link"><ChevronLeft size={16} /> Back to discoveries</Link><div className="detail-grid"><img className="detail-image" src={post.image_url} alt={post.title} /><div className="detail-copy"><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan} · Sponsored</span><div className="eyebrow">{post.category_name} / {post.location_name}</div><h1>{post.title}</h1><p className="detail-description">{post.description}</p><div className="detail-business"><span className="business-monogram large">{post.business_name.slice(0, 1)}</span><span><b>{post.business_name}</b><small><MapPin size={13} />{post.business_location_name || post.location_name}</small></span></div>{shopLocation && <div className="detail-shop-location"><span className="detail-shop-location-icon"><MapPin size={17} /></span><span className="detail-shop-location-copy"><b>Shop location</b><small>{shopLocation}</small></span>{mapUrl && <a href={mapUrl} target="_blank" rel="noreferrer">Open in Maps <ExternalLink size={13} /></a>}</div>}<div className="detail-metrics"><span><Heart size={16} />{formatCount(likeCount)} likes</span><span><Eye size={16} />{formatCount(post.view_count)} views</span><span><Share2 size={16} />{formatCount(post.share_count)} shares</span></div><div className="detail-buttons"><button className={`button ${liked ? 'button-liked' : 'button-outline'}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} disabled={likeMutation.isPending}><Heart size={15} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className="button button-outline" onClick={() => void share()}><Share2 size={15} />Share</button><button className="button button-outline" onClick={() => { if (!profile) { toast('Sign in to report a post.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; setReportOpen(true) }}>Report</button>{post.website_url && <a className="button button-dark" href={post.website_url} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'website_click')}>Visit website <ExternalLink size={15} /></a>}{post.business_phone && <a className="button button-outline" href={`tel:${post.business_phone}`} onClick={() => void recordAnalytics(post.id, 'phone_click')}>Call business</a>}{post.whatsapp_number && <a className="button button-outline" href={`https://wa.me/${post.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'whatsapp_click')}>WhatsApp</a>}<Link className="button button-outline" to={`/explore?category=${post.category_slug}`}>More like this</Link></div>{!profile && <div className="sign-in-nudge"><LockKeyhole size={15} /> Sign in to like and save local businesses. <Link to="/login">Sign in</Link></div>}</div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}{reportOpen && <ReportDialog onClose={() => setReportOpen(false)} onSubmit={(values) => reportMutation.mutate(values)} submitting={reportMutation.isPending} />}</div>
+  return <div className="post-detail content-width"><Link to="/explore" className="back-link"><ChevronLeft size={16} /> Back to discoveries</Link><div className="detail-grid"><img className="detail-image" src={post.image_url} alt={post.title} /><div className="detail-copy"><span className={`plan-badge ${post.subscription_plan}`}>{post.subscription_plan} · Sponsored</span><div className="eyebrow">{post.category_name} / {post.location_name}</div><h1>{post.title}</h1><p className="detail-description">{post.description}</p><div className="detail-business"><span className="business-monogram large">{post.business_name.slice(0, 1)}</span><span><b>{post.business_name}</b><small><MapPin size={13} />{post.business_location_name || post.location_name}</small></span></div>{shopLocation && <div className="detail-shop-location"><span className="detail-shop-location-icon"><MapPin size={17} /></span><span className="detail-shop-location-copy"><b>Shop location</b><small>{shopLocation}</small></span>{mapUrl && <a href={mapUrl} target="_blank" rel="noreferrer">Open in Maps <ExternalLink size={13} /></a>}</div>}<div className="detail-metrics"><span><Eye size={16} />{formatCount(post.view_count)} views</span><span><Share2 size={16} />{formatCount(post.share_count)} shares</span></div><div className="detail-buttons"><button className={`button ${liked ? 'button-liked' : 'button-outline'}`} onClick={() => { if (!profile) { toast('Sign in to like local businesses.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; likeMutation.mutate() }} disabled={likeMutation.isPending}><Heart size={15} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button><button className="button button-outline" onClick={() => void share()}><Share2 size={15} />Share</button><button className="button button-outline" onClick={() => { if (!profile) { toast('Sign in to report a post.', { action: { label: 'Sign in', onClick: () => navigate('/login') } }); return }; setReportOpen(true) }}>Report</button>{post.website_url && <a className="button button-dark" href={post.website_url} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'website_click')}>Visit website <ExternalLink size={15} /></a>}{post.business_phone && <a className="button button-outline" href={`tel:${post.business_phone}`} onClick={() => void recordAnalytics(post.id, 'phone_click')}>Call business</a>}{post.whatsapp_number && <a className="button button-outline" href={`https://wa.me/${post.whatsapp_number.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={() => void recordAnalytics(post.id, 'whatsapp_click')}>WhatsApp</a>}<Link className="button button-outline" to={`/explore?category=${post.category_slug}`}>More like this</Link></div>{!profile && <div className="sign-in-nudge"><LockKeyhole size={15} /> Sign in to like and save local businesses. <Link to="/login">Sign in</Link></div>}</div></div>{shareOpen && <ShareDialog post={post} onClose={() => setShareOpen(false)} onShared={() => void trackShare()} />}{reportOpen && <ReportDialog onClose={() => setReportOpen(false)} onSubmit={(values) => reportMutation.mutate(values)} submitting={reportMutation.isPending} />}</div>
 }
 
 function setMeta(key: string, value: string, attribute = 'name') {
@@ -793,7 +830,7 @@ function AdminBusinessDirectory() {
     business.categories?.name,
   ].some((value) => String(value ?? '').toLowerCase().includes(normalizedSearch)))
 
-  return <section className="dashboard-panel business-directory">
+  return <section className="dashboard-panel business-directory" id="admin-businesses">
     <div className="panel-heading"><div><div className="eyebrow">BUSINESS DIRECTORY</div><h2>Shop and promotion records.</h2></div><span className="panel-count">{businesses.length} businesses</span></div>
     <label className="business-directory-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search business, owner, email or phone" /></label>
     {isLoading ? <div className="dashboard-loading">Loading business records…</div>
@@ -881,7 +918,6 @@ function AdminBusinessDetails({ business }: { business: any }) {
           <DetailValue label="Featured" value={post.is_featured ? 'Yes' : 'No'} />
           <DetailValue label="Published" value={formatAdminDate(post.published_at)} />
           <DetailValue label="Expires" value={formatAdminDate(post.expires_at)} />
-          <DetailValue label="Likes" value={post.like_count} />
           <DetailValue label="Impressions" value={post.engagement.impression ?? 0} />
           <DetailValue label="Views" value={post.engagement.view ?? 0} />
           <DetailValue label="Shares" value={post.engagement.share ?? 0} />
@@ -928,6 +964,7 @@ function formatAdminDate(value: string | null) {
 }
 
 function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | null; loading: boolean; queryClient: ReturnType<typeof useQueryClient> }) {
+  const location = useLocation()
   const [paymentRequest, setPaymentRequest] = useState<string | null>(null)
   const [requestTab, setRequestTab] = useState<'new' | 'published' | 'cancelled'>('new')
   const { data: requests = [], isLoading } = useQuery({ queryKey: ['admin-requests'], queryFn: fetchAdminRequests, enabled: profile?.role === 'admin' })
@@ -935,6 +972,15 @@ function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | 
   const review = useMutation({ mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' }) => reviewRequest(id, action), onSuccess: () => { toast.success('Request review saved.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }) }, onError: (error) => toast.error(error.message) })
   const publish = useMutation({ mutationFn: publishRequest, onSuccess: () => { toast.success('Promotion published.'); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }); void queryClient.invalidateQueries({ queryKey: ['admin-stats'] }) }, onError: (error) => toast.error(error.message) })
   const cancel = useMutation({ mutationFn: cancelAdminRequest, onSuccess: () => { toast.success('Request cancelled and any published promotion unpublished.'); setPaymentRequest(null); void queryClient.invalidateQueries({ queryKey: ['admin-requests'] }); void queryClient.invalidateQueries({ queryKey: ['admin-business-directory'] }); void queryClient.invalidateQueries({ queryKey: ['admin-stats'] }) }, onError: (error) => toast.error(error.message) })
+  useEffect(() => {
+    if (profile?.role !== 'admin' || !location.hash) return
+    const targetId = location.hash.slice(1)
+    const frame = window.requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
+    }))
+    return () => window.cancelAnimationFrame(frame)
+  }, [location.hash, profile?.role])
   if (loading) return <div className="page-loading"><LoaderCircle size={18} className="spin" /> Verifying administrator access…</div>
   if (!profile) return <Navigate to="/login" replace />
   if (profile.role !== 'admin') return <div className="access-denied content-width"><ShieldCheck size={26} /><h1>Administrator access only.</h1><p>This area is protected by Supabase row-level security as well as account checks.</p><Link to="/" className="text-link">Back to Nearli <ArrowRight size={15} /></Link></div>
@@ -948,7 +994,7 @@ function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | 
   const tabLabels = { new: 'New requests', published: 'Published', cancelled: 'Cancelled / rejected' }
   return (
     <div className="dashboard-page content-width admin-page">
-      <div className="dashboard-welcome"><div><div className="eyebrow"><ShieldCheck size={14} /> ADMINISTRATION / OVERVIEW</div><h1>Platform <span>desk.</span></h1><p>Review new introductions and manage manual promotion payments.</p></div></div>
+      <div className="dashboard-welcome" id="admin-dashboard"><div><div className="eyebrow"><ShieldCheck size={14} /> ADMINISTRATION / OVERVIEW</div><h1>Platform <span>desk.</span></h1><p>Review new introductions and manage manual promotion payments.</p></div></div>
       <div className="dashboard-stats">
         <StatCard icon={Users} value={stats?.registered_users ?? '—'} label="Registered users" />
         <StatCard icon={Building2} value={stats?.businesses ?? '—'} label="Local businesses" />
@@ -957,7 +1003,7 @@ function AdminDashboard({ profile, loading, queryClient }: { profile: Profile | 
       </div>
       <AdminBusinessDirectory />
       <AdminLocationManager queryClient={queryClient} />
-      <section className="dashboard-panel">
+      <section className="dashboard-panel" id="admin-requests">
         <div className="panel-heading"><div><div className="eyebrow">REQUEST MANAGEMENT</div><h2>Introductions from local businesses.</h2></div><span className="panel-count">{requests.length} total</span></div>
         <div className="admin-request-tabs" role="tablist" aria-label="Promotion request status">
           {(Object.keys(tabLabels) as Array<keyof typeof tabLabels>).map((tab) => (
@@ -1028,7 +1074,7 @@ function AdminLocationManager({ queryClient }: { queryClient: ReturnType<typeof 
   })
   const locationById = new Map(locations.map((location) => [location.id, location]))
 
-  return <section className="dashboard-panel location-manager">
+  return <section className="dashboard-panel location-manager" id="admin-locations">
     <div className="panel-heading"><div><div className="eyebrow">LOCATION MANAGEMENT</div><h2>Build your location directory.</h2></div><span className="panel-count">{locations.length} locations</span></div>
     <p className="location-manager-intro">Add locations from the top down. Each state and district must be linked to its parent.</p>
     <form className="location-form" onSubmit={(event) => { event.preventDefault(); createLocation.mutate() }}>
