@@ -240,25 +240,24 @@ function HomePage({ profile }: { profile: Profile | null }) {
         <div className="hero-inner content-width">
           <Suspense fallback={<div className="hero-art hero-art-loading" aria-hidden="true" />}><HeroMarketingShowcase /></Suspense>
           <div className="hero-copy" ref={heroContentRef}>
-            <div className="hero-badge"><Sparkles size={16} /> LOCAL DISCOVERY, A LITTLE CLOSER</div>
+            <div className="hero-badge"><Sparkles size={16} /> DISCOVER LOCAL</div>
             <h1 className="hero-heading">Find your next<br /><span>local favorite.</span></h1>
-            <p className="hero-subtitle">Discover neighborhood offers, independent shops and useful local services—all in one place.</p>
+            <p className="hero-subtitle">Local offers, businesses and services—all in one place.</p>
             <ExploreSearch />
             <div className="hero-actions"><Link className="hero-primary-action" to="/explore">Explore local offers <ArrowRight size={16} /></Link><Link className="hero-secondary-action" to="/promote">Promote your business <ArrowUpRight size={15} /></Link></div>
-            <div className="hero-trust hero-highlights"><span><Search size={16} /><b>Find local offers</b><small>Worth a closer look</small></span><span><MapPin size={16} /><b>Explore your area</b><small>State to district</small></span><span><Heart size={16} /><b>Support local shops</b><small>Discover your next favorite</small></span></div>
+            <div className="hero-trust hero-highlights"><span><Search size={16} /><b>Find local offers</b></span><span><MapPin size={16} /><b>Explore your area</b></span><span><Heart size={16} /><b>Support local shops</b></span></div>
           </div>
         </div>
       </section>
       <AreaDiscoverySection />
       <HomePromotionSections profile={profile} />
-      <section className="trust-strip"><div className="content-width trust-strip-inner"><span>Discover more of your neighbourhood</span><div><span><MapPin size={15} /> Hyperlocal by design</span><span><ShieldCheck size={15} /> Thoughtfully curated</span><span><Sparkles size={15} /> Powered by local stories</span></div></div></section>
       <section className="section content-width" id="categories">
-        <div className="section-heading"><div><div className="eyebrow">A LITTLE BIT OF EVERYTHING</div><h2>Find your kind of <span>local.</span></h2><p>From your next favourite meal to the expert around the corner.</p></div><Link className="text-link" to="/explore">Explore everything <ArrowRight size={16} /></Link></div>
+        <div className="section-heading"><div><div className="eyebrow">CATEGORIES</div><h2>Find local <span>favourites.</span></h2></div><Link className="text-link" to="/explore">Explore all <ArrowRight size={16} /></Link></div>
         <CategoryGrid />
       </section>
-      <section className="neighbourhood-section" id="how-it-works"><div className="content-width neighbourhood-inner"><div className="neighbourhood-art"><div className="sun-disc" /><div className="building building-one" /><div className="building building-two" /><div className="building building-three" /><div className="tree tree-one" /><div className="tree tree-two" /><div className="street-scribble" /><div className="neighbourhood-stamp"><span>MADE FOR</span><b>your<br />neighbourhood</b><span>AND THE PEOPLE IN IT</span></div></div><div className="neighbourhood-copy"><div className="eyebrow">LOCAL LOOKS GOOD ON YOU</div><h2>Every neighbourhood<br />has a <span>story.</span></h2><p>And the best way to find it is one small discovery at a time. Nearli brings the independent shops, brilliant makers and everyday favourites in your area into one easy place.</p><div className="value-points"><div><span className="value-icon"><Search size={17} /></span><span><b>Find what feels right</b><small>Search the places and services that make your day.</small></span></div><div><span className="value-icon"><Heart size={17} /></span><span><b>Back the businesses you love</b><small>Discover independent locals and help them thrive.</small></span></div><div><span className="value-icon"><MapPin size={17} /></span><span><b>Keep it close to home</b><small>Explore your street, your city, your way.</small></span></div></div></div></div></section>
+      <section className="neighbourhood-section" id="how-it-works"><div className="content-width neighbourhood-inner"><div className="neighbourhood-art"><div className="sun-disc" /><div className="building building-one" /><div className="building building-two" /><div className="building building-three" /><div className="tree tree-one" /><div className="tree tree-two" /><div className="street-scribble" /><div className="neighbourhood-stamp"><b>Your<br />neighbourhood</b></div></div><div className="neighbourhood-copy"><div className="eyebrow">HOW NEARLI WORKS</div><h2>Local places.<br /><span>One easy discovery.</span></h2><p>Find independent shops, services and offers in your area.</p><div className="value-points"><div><span className="value-icon"><Search size={17} /></span><span><b>Search nearby</b></span></div><div><span className="value-icon"><Heart size={17} /></span><span><b>Support local</b></span></div><div><span className="value-icon"><MapPin size={17} /></span><span><b>Explore your area</b></span></div></div></div></div></section>
       <PricingSection />
-      <section className="owner-cta-section"><div className="content-width owner-cta"><div className="cta-decoration">N.</div><div className="eyebrow">A BUSINESS WITH A STORY?</div><h2>Your next regular<br />might be <span>right nearby.</span></h2><p>Help more people discover what you do. Start with a simple introduction to your business, and we’ll take it from there.</p><div><Link to="/promote" className="button button-light">Introduce your business <ArrowRight size={16} /></Link><span className="cta-small">No online payment. Our team will be in touch.</span></div><div className="cta-orb orb-one" /><div className="cta-orb orb-two" /></div></section>
+      <section className="owner-cta-section"><div className="content-width owner-cta"><div className="cta-decoration">N.</div><div className="eyebrow">FOR LOCAL BUSINESSES</div><h2>Promote your business<br /><span>locally.</span></h2><p>Reach more nearby customers with a Nearli promotion.</p><div><Link to="/promote" className="button button-light">Promote your business <ArrowRight size={16} /></Link><span className="cta-small">No online payment. We’ll contact you.</span></div><div className="cta-orb orb-one" /><div className="cta-orb orb-two" /></div></section>
     </>
   )
 }
@@ -282,14 +281,14 @@ function HomePromotionSections({ profile }: { profile: Profile | null }) {
 
   return <div className="home-promotions">
     <section className="section content-width home-elite-section">
-      <div className="section-heading"><div><div className="eyebrow"><BadgeCheck size={13} /> ELITE SPOTLIGHT</div><h2>Standout finds, <span>nearby.</span></h2><p>Discover featured offers from businesses promoting across Nearli.</p></div><Link className="text-link" to="/explore">Explore all offers <ArrowRight size={16} /></Link></div>
+      <div className="section-heading"><div><div className="eyebrow"><BadgeCheck size={13} /> FEATURED</div><h2>Featured <span>offers.</span></h2></div><Link className="text-link" to="/explore">All offers <ArrowRight size={16} /></Link></div>
       {isError ? <div className="empty-state"><p>Elite promotions couldn’t be loaded. Please try again later.</p></div>
         : isLoading ? <FeedGrid posts={[]} loading profile={null} page={0} />
           : data?.elite.length ? <div className="post-grid">{data.elite.map((post, index) => <PostCard post={post} key={post.id} index={index} profile={profile} />)}</div>
             : <div className="home-promotion-empty"><Sparkles size={17} /><span>Elite promotions will appear here as businesses are featured.</span></div>}
     </section>
     <section className="section content-width home-all-promotions">
-      <div className="section-heading"><div><div className="eyebrow">FRESH LOCAL FINDS</div><h2>More offers to <span>explore.</span></h2><p>Browse the latest promotions from local businesses.</p></div><Link className="text-link" to="/explore">Find your offer <ArrowRight size={16} /></Link></div>
+      <div className="section-heading"><div><div className="eyebrow">LATEST</div><h2>Local <span>offers.</span></h2></div><Link className="text-link" to="/explore">Browse offers <ArrowRight size={16} /></Link></div>
       {isError ? <div className="empty-state"><p>Promotions couldn’t be loaded. Please try again later.</p></div>
         : isLoading ? <FeedGrid posts={[]} loading profile={null} page={0} />
           : data?.promotions.length ? <div className="post-grid">{data.promotions.map((post, index) => <PostCard post={post} key={post.id} index={index} profile={profile} />)}</div>
@@ -325,7 +324,7 @@ function ExplorePage({ profile }: { profile: Profile | null }) {
   useEffect(() => { setParams((current) => { if (debounced) current.set('q', debounced); else current.delete('q'); if (category) current.set('category', category); else current.delete('category'); return current }, { replace: true }) }, [debounced, category, setParams])
   const filters = useMemo<FeedFilters>(() => ({ search: debounced, category, locationId, page }), [debounced, category, locationId, page])
   const { data: posts = [], isLoading, isError } = useQuery({ queryKey: ['posts', filters], queryFn: () => fetchPosts(filters), enabled: isSupabaseConfigured })
-  return <div className="explore-page content-width"><div className="page-kicker"><span>NEARLI / DISCOVER</span><span><MapPin size={14} /> Around you</span></div><div className="explore-title-row"><div><div className="eyebrow">THE GOOD STUFF, NEARBY</div><h1>Find something <span>local.</span></h1><p>Discover independent businesses and special finds around your neighbourhood.</p></div><div className="explore-count"><span>01</span><small>YOUR LOCAL<br />DISCOVERY GUIDE</small></div></div><div className="explore-controls"><label className="explore-input"><Search size={18} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0) }} placeholder="Search a business, service or something you need" /><kbd>↵</kbd></label><LocationPicker initialStateId={params.get('stateId') ?? ''} initialDistrictId={params.get('districtId') ?? ''} onChange={(id, stateId, districtId) => { setLocationId(id ?? ''); setPage(0); setParams((current) => { if (stateId) current.set('stateId', stateId); else current.delete('stateId'); if (districtId) current.set('districtId', districtId); else current.delete('districtId'); return current }, { replace: true }) }} /><label className="category-select"><Filter size={16} /><select value={category} onChange={(event) => { setCategory(event.target.value); setPage(0) }}><option value="">All categories</option><CategoryOptions /></select><ChevronDown size={15} /></label></div><div className="explore-chips"><button className={!category ? 'active' : ''} onClick={() => setCategory('')}>Everything</button><CategoryChips onSelect={(value) => { setCategory(value); setPage(0) }} selected={category} /><span className="chips-end"><span className="open-dot" /> Live discoveries</span></div><FeedGrid posts={posts} loading={isLoading} error={isError} profile={profile} onNext={() => setPage((p) => p + 1)} page={page} /></div>
+  return <div className="explore-page content-width"><div className="page-kicker"><span>NEARLI / EXPLORE</span><span><MapPin size={14} /> Nearby</span></div><div className="explore-title-row"><div><div className="eyebrow">LOCAL DISCOVERY</div><h1>Discover <span>local.</span></h1><p>Businesses and offers near you.</p></div><div className="explore-count"><span>01</span><small>LOCAL<br />DISCOVERIES</small></div></div><div className="explore-controls"><label className="explore-input"><Search size={18} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0) }} placeholder="Search businesses or services" /><kbd>↵</kbd></label><LocationPicker initialStateId={params.get('stateId') ?? ''} initialDistrictId={params.get('districtId') ?? ''} onChange={(id, stateId, districtId) => { setLocationId(id ?? ''); setPage(0); setParams((current) => { if (stateId) current.set('stateId', stateId); else current.delete('stateId'); if (districtId) current.set('districtId', districtId); else current.delete('districtId'); return current }, { replace: true }) }} /><label className="category-select"><Filter size={16} /><select value={category} onChange={(event) => { setCategory(event.target.value); setPage(0) }}><option value="">All categories</option><CategoryOptions /></select><ChevronDown size={15} /></label></div><div className="explore-chips"><button className={!category ? 'active' : ''} onClick={() => setCategory('')}>Everything</button><CategoryChips onSelect={(value) => { setCategory(value); setPage(0) }} selected={category} /><span className="chips-end"><span className="open-dot" /> Live discoveries</span></div><FeedGrid posts={posts} loading={isLoading} error={isError} profile={profile} onNext={() => setPage((p) => p + 1)} page={page} /></div>
 }
 
 function CategoryOptions() {
@@ -500,7 +499,7 @@ function ProfilePage({ profile, loading, onLogout, onProfileUpdated }: {
     <div className="profile-page-heading">
       <div className="eyebrow">YOUR ACCOUNT</div>
       <h1>Your <span>profile.</span></h1>
-      <p>Manage your details and revisit the promotions you’ve liked.</p>
+      <p>Update your details and view liked promotions.</p>
     </div>
     <div className="profile-layout">
       <section className="profile-card profile-account-card">
@@ -516,7 +515,7 @@ function ProfilePage({ profile, loading, onLogout, onProfileUpdated }: {
         <button type="button" className="profile-logout" onClick={() => void onLogout()}><LogOut size={16} /> Log out</button>
       </section>
       <section className="profile-card profile-liked-card">
-        <div className="profile-liked-heading"><div><div className="eyebrow"><Heart size={13} /> YOUR COLLECTION</div><h2>Posts you’ve liked</h2><p>Promotions you’ve saved a little love for.</p></div><span className="profile-liked-count">{likedPosts.length}</span></div>
+        <div className="profile-liked-heading"><div><div className="eyebrow"><Heart size={13} /> SAVED</div><h2>Liked promotions</h2></div><span className="profile-liked-count">{likedPosts.length}</span></div>
         {!isSupabaseConfigured
           ? <div className="empty-state profile-liked-empty"><div className="empty-icon"><Heart size={20} /></div><h3>Connect your account</h3><p>Connect Supabase to see the promotions you’ve liked.</p></div>
           : isLoading
